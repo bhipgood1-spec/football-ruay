@@ -1,0 +1,3 @@
+{"name": "สูงต่ำ 2.5", "short_name": "สูงต่ำ", "start_url": ".", "display": "standalone",
+ "background_color": "#f3f5f4", "theme_color": "#f3f5f4",
+ "icons": [{"src": "ou_icon.png", "sizes": "512x512", "type": "image/png"}]}

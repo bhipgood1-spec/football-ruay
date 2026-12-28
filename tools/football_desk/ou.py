@@ -1,0 +1,358 @@
+"""แอปสูง/ต่ำ 2.5: ดึงตารางแข่ง ราคา และผลเองจาก football-data.co.uk (ฟรี ไม่ใช้ key) แล้วสร้างหน้า work/football/ou/index.html
+ใช้ venv: %USERPROFILE%\\powerboost-football-venv
+  ou.py             ดึงข้อมูล คำนวณคู่ที่ยังไม่เตะ เปิดหน้าแอป
+  ou.py --serve     เปิดให้มือถือดูผ่าน Wi-Fi บ้านหรือ Tailscale และดึงข้อมูลใหม่ทุก 30 นาที
+  ou.py --backtest  ทดสอบย้อนหลังใหม่ (ใช้เวลาหลายนาที)
+  ou.py --check     ตรวจตัวเอง ไม่ต่อเน็ต
+กติกาที่ตั้งก่อนเห็นผล: 23/24 อุ่นโมเดล · 24/25 หาน้ำหนักผสมโมเดล+ราคาตลาด · 25/26 และ 26/27 ใช้สอบเท่านั้น
+ผลสอบ 28 ธ.ค. 2569: โมเดลแพ้ตลาด และผสมแล้วไม่ดีขึ้น แอปจึงใช้ราคาตลาดตัดค่าน้ำเป็นโอกาสหลัก (เปลี่ยนหลังเห็นผลสอบ) โมเดลเป็นความเห็นที่สอง
+ไม่วางเดิมพัน ไม่ล็อกอินเว็บใด"""
+import datetime as dt
+import json
+import math
+import os
+import socket
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+from concurrent.futures import ProcessPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import brentq, minimize
+
+sys.path.insert(0, str(Path(__file__).parent))
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+import asian  # noqa: E402
+import model  # noqa: E402
+from fetch import DATA  # noqa: E402
+from ledger import load as load_json, save as save_json  # noqa: E402
+
+PORT = 8768
+OUT = Path(__file__).resolve().parents[2] / "work" / "football" / "ou"
+URL = "https://football-data.co.uk/"
+UK, TH = ZoneInfo("Europe/London"), ZoneInfo("Asia/Bangkok")
+SEASONS = ["2324", "2425", "2526", "2627"]  # shortcut: เพิ่มฤดูกาลใหม่ที่นี่ทุกเดือนสิงหาคม
+LEAGUES = {"E0": "อังกฤษ พรีเมียร์ลีก", "E1": "อังกฤษ แชมเปียนชิพ", "E2": "อังกฤษ ลีกวัน", "E3": "อังกฤษ ลีกทู", "EC": "อังกฤษ เนชั่นแนลลีก",
+           "SC0": "สกอตแลนด์ พรีเมียร์", "SC1": "สกอตแลนด์ แชมเปียนชิพ", "SC2": "สกอตแลนด์ ลีกวัน", "SC3": "สกอตแลนด์ ลีกทู",
+           "D1": "เยอรมนี บุนเดสลีกา", "D2": "เยอรมนี บุนเดสลีกา 2", "I1": "อิตาลี เซเรียอา", "I2": "อิตาลี เซเรียบี",
+           "SP1": "สเปน ลาลีกา", "SP2": "สเปน ลาลีกา 2", "F1": "ฝรั่งเศส ลีกเอิง", "F2": "ฝรั่งเศส ลีกเดอซ์",
+           "N1": "เนเธอร์แลนด์ เอเรดิวิซี", "B1": "เบลเยียม โปรลีก", "P1": "โปรตุเกส ปรีไมราลีกา", "T1": "ตุรกี ซูเปอร์ลีก", "G1": "กรีซ ซูเปอร์ลีก"}
+COLUMNS = ["Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "HST", "AST", "Avg>2.5", "Avg<2.5"]
+BUCKETS = [0.50, 0.55, 0.60, 0.65, 0.70, 1.01]  # ความมั่นใจของฝั่งที่เลือก
+LINES = [1.5, 2.0, 2.25, 2.5, 2.75, 3.0, 3.5]
+
+
+def download(name, path, max_age):
+    """โหลดเมื่อไฟล์เก่ากว่า max_age วินาที · คืนข้อความเตือนเมื่อโหลดไม่ได้แต่ยังมีไฟล์เดิม"""
+    if path.exists() and time.time() - path.stat().st_mtime < max_age:
+        return None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(URL + name, headers={"User-Agent": "Mozilla/5.0"}), timeout=40) as r:
+                body = r.read()
+            if not body.lstrip(b"\xef\xbb\xbf").startswith(b"Div,"):
+                raise OSError("ไฟล์ไม่ใช่ CSV ที่คาด")
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(body)
+            os.replace(tmp, path)
+            time.sleep(0.4)
+            return None
+        except OSError as e:
+            error = e
+            time.sleep(3 * (attempt + 1))
+    if not path.exists():
+        raise SystemExit("โหลด %s ไม่ได้และไม่มีไฟล์เดิม: %s" % (name, error))
+    return "โหลด %s ใหม่ไม่ได้ ใช้ไฟล์วันที่ %s" % (name, dt.datetime.fromtimestamp(path.stat().st_mtime).strftime("%d/%m %H:%M"))
+
+
+def read(path):
+    return pd.read_csv(path, encoding="utf-8-sig", encoding_errors="replace")
+
+
+def refresh():
+    DATA.mkdir(exist_ok=True)
+    warnings = [download("fixtures.csv", DATA / "fixtures.csv", 3600)]
+    for i, code in enumerate(LEAGUES, 1):
+        print("\rข้อมูลลีก %d/%d " % (i, len(LEAGUES)), end="", flush=True)
+        for season in SEASONS:
+            warnings.append(download("mmz4281/%s/%s.csv" % (season, code), DATA / ("%s_%s.csv" % (code, season)),
+                                     6 * 3600 if season == SEASONS[-1] else math.inf))
+    print()
+    return [w for w in warnings if w]
+
+
+def history():
+    frames = []
+    for code in LEAGUES:
+        for season in SEASONS:
+            f = read(DATA / ("%s_%s.csv" % (code, season))).reindex(columns=COLUMNS)
+            frames.append(f.dropna(subset=["HomeTeam", "AwayTeam", "FTHG", "FTAG"]).assign(season=season, league=code))
+    m = pd.concat(frames, ignore_index=True)
+    m["date"] = pd.to_datetime(m["Date"], dayfirst=True, format="mixed")
+    return model.prepare(m.sort_values(["date", "league", "HomeTeam"]).reset_index(drop=True))
+
+
+def logit(p):
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+def over25(fitted, home, away, elo_h, elo_a):
+    lh, la = model.rates(fitted, home, away, elo_h, elo_a)
+    return asian.total_outcomes(model.grid(lh, la, fitted["rho"]), 2.5)[1.0], lh, la
+
+
+def blend(weights, p_model, p_market):
+    return 1 / (1 + np.exp(-(weights[0] + weights[1] * logit(p_model) + weights[2] * logit(p_market))))
+
+
+def usable(over, under):
+    return over == over and under == under and over > 1 and under > 1
+
+
+# ---------- ทดสอบย้อนหลัง ----------
+def walk(games):
+    """หนึ่งลีก เดินหน้าทีละสัปดาห์ โมเดลเห็นเฉพาะแมตช์ก่อนวันเริ่มสัปดาห์"""
+    test = games[games.season != SEASONS[0]]
+    week = test.date - pd.to_timedelta((test.date.dt.day_of_week - 4) % 7, unit="D")
+    rows = []
+    for start, block in test.groupby(week):
+        fitted = model.fit(games, start)
+        for r in block.to_dict("records"):
+            o, u = r["Avg>2.5"], r["Avg<2.5"]
+            if usable(o, u):
+                rows.append({"date": r["date"], "season": r["season"], "league": r["league"], "home": r["HomeTeam"], "away": r["AwayTeam"],
+                             "goals": int(r["FTHG"] + r["FTAG"]), "score": "%d-%d" % (r["FTHG"], r["FTAG"]), "o": o, "u": u,
+                             "model": over25(fitted, r["HomeTeam"], r["AwayTeam"], r["elo_h"], r["elo_a"])[0], "market": asian.fair(o, u)[0]})
+    return rows
+
+
+def loss(p, y):
+    return -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+def graded(t, p):
+    """ฝั่งที่ p มองว่าโอกาสมากกว่า: ความมั่นใจ ถูกไหม กำไรต่อ 1 หน่วยที่ราคาเฉลี่ย"""
+    over = p >= 0.5
+    hit = over == (t.goals > 2)
+    return pd.DataFrame({"conf": np.where(over, p, 1 - p), "hit": hit, "profit": np.where(hit, np.where(over, t.o, t.u) - 1, -1.0)}, index=t.index)
+
+
+def summary(g):
+    n = len(g)
+    if not n:
+        return {"n": 0}
+    return {"n": n, "said": float(g.conf.mean()), "hit": float(g.hit.mean()), "roi": float(g.profit.mean()),
+            "roi_err": float(2 * g.profit.std() / math.sqrt(n)) if n > 1 else None}
+
+
+def backtest():
+    m, _ = history()
+    with ProcessPoolExecutor() as pool:
+        rows = [r for part in pool.map(walk, [g for _, g in m.groupby("league")]) for r in part]
+    t = pd.DataFrame(rows).sort_values("date").reset_index(drop=True)
+    y = (t.goals > 2).to_numpy(float)
+    learn, exam = (t.season == SEASONS[1]).to_numpy(), (t.season > SEASONS[1]).to_numpy()
+    weights = minimize(lambda w: loss(blend(w, t.model[learn], t.market[learn]), y[learn]), [0.0, 0.3, 0.7]).x
+    t["blend"], t["p"] = blend(weights, t.model, t.market), t.market
+    e, ye = t[exam], y[exam]
+    g = graded(e, e.p)
+    point = lambda p: -(ye * np.log(p) + (1 - ye) * np.log(1 - p))
+    gap = (point(e.market) - point(e.blend)).to_numpy()  # บวก = ผสมดีกว่าตลาด
+    over = e.model * e.o >= (1 - e.model) * e.u  # ฝั่งที่โมเดลเห็นว่าคุ้มกว่า
+    against = graded(e, over.astype(float))[np.maximum(e.model * e.o, (1 - e.model) * e.u) >= 1.05]
+    result = {
+        "made": dt.datetime.now(TH).strftime("%d/%m/%Y %H:%M"), "weights": [float(w) for w in weights],
+        "from": e.date.min().strftime("%d/%m/%Y"), "to": e.date.max().strftime("%d/%m/%Y"), "base_over": float(ye.mean()),
+        "loss": {k: float(loss(e[c], ye)) for k, c in (("market", "market"), ("blend", "blend"), ("model", "model"))},
+        "accuracy": {k: float(graded(e, e[c]).hit.mean()) for k, c in (("market", "market"), ("blend", "blend"), ("model", "model"))},
+        "gap": [float(gap.mean()), float(2 * gap.std() / math.sqrt(len(gap)))],
+        "all": summary(g), "against": summary(against),
+        "seasons": {s: summary(g[e.season == s]) for s in SEASONS[2:]},
+        "buckets": [dict(summary(g[(g.conf >= lo) & (g.conf < hi)]), lo=lo, hi=min(hi, 1)) for lo, hi in zip(BUCKETS, BUCKETS[1:])],
+        "leagues": {c: summary(g[e.league == c]) for c in LEAGUES},
+        "lines": {str(x): [float(np.mean([line_table(total_mean(p), [x])[0]["over"] for p in e.p])), float((e.goals > x).mean())] for x in (1.5, 3.5)},
+        "recent": [{"date": r.date.strftime("%d/%m"), "league": r.league, "home": r.home, "away": r.away, "p": round(r.p, 4), "score": r.score,
+                    "hit": bool(g.hit[r.Index])} for r in e.tail(60).iloc[::-1].itertuples()]}
+    save_json(str(OUT / "backtest.json"), result)
+    return result
+
+
+# ---------- เส้นอื่น ----------
+def total_mean(p_over):
+    """ประตูรวมเฉลี่ยแบบปัวซองที่ให้โอกาสสูง 2.5 เท่ากับ p_over"""
+    return brentq(lambda mu: 1 - math.exp(-mu) * (1 + mu + mu * mu / 2) - p_over, 0.05, 12)
+
+
+def line_table(mu, lines=LINES):
+    grid = model.grid(mu / 2, mu / 2, 0.0)
+    return [{"line": x, "over": asian.effective(asian.total_outcomes(grid, x))} for x in lines]
+
+
+# ---------- คู่ที่ยังไม่เตะ ----------
+def upcoming(m, elo, now):
+    f = read(DATA / "fixtures.csv")
+    f = f[f.Div.isin(list(LEAGUES))].dropna(subset=["Date", "Time", "HomeTeam", "AwayTeam"])
+    fitted, out, skipped = {}, {}, 0
+    for r in f.to_dict("records"):
+        kick = dt.datetime.strptime(r["Date"] + " " + r["Time"], "%d/%m/%Y %H:%M").replace(tzinfo=UK)
+        if kick <= now:
+            continue
+        o, u, code, home, away = r.get("Avg>2.5", math.nan), r.get("Avg<2.5", math.nan), r["Div"], r["HomeTeam"], r["AwayTeam"]
+        games = m[m.league == code]
+        known = set(games.HomeTeam) | set(games.AwayTeam)
+        if not usable(o, u) or home not in known or away not in known:  # ไม่มีราคาหรือไม่รู้จักทีม = ไม่เดา
+            skipped += 1
+            continue
+        if code not in fitted:
+            fitted[code] = model.fit(games, pd.Timestamp(now.date()))
+        p_model, lh, la = over25(fitted[code], home, away, elo[(code, home)], elo[(code, away)])
+        p = asian.fair(o, u)[0]
+        mu = total_mean(p)
+        form = {}
+        for side, team in (("home", home), ("away", away)):
+            last = games[(games.HomeTeam == team) | (games.AwayTeam == team)].tail(10)
+            form[side] = [int(x) for x in last.FTHG + last.FTAG]
+        out["%s|%s|%s|%s" % (kick.date(), code, home, away)] = {
+            "ts": int(kick.timestamp()), "league": code, "home": home, "away": away, "o": o, "u": u, "p": p, "model": p_model, "lh": lh, "la": la, "mu": mu,
+            "lines": line_table(mu), "form": form, "data_to": games.date.max().strftime("%d/%m"),
+            "made": int(now.timestamp())}
+    return out, skipped
+
+
+def settle_live(live, m):
+    """ใส่ผลจริงให้คู่ที่บันทึกไว้ก่อนเตะ (หาในไฟล์ผล ลีกและคู่เดียวกัน ห่างไม่เกิน 3 วัน)"""
+    for x in live.values():
+        if "score" in x:
+            continue
+        day = pd.Timestamp(dt.datetime.fromtimestamp(x["ts"], UK).date())
+        r = m[(m.league == x["league"]) & (m.HomeTeam == x["home"]) & (m.AwayTeam == x["away"]) & ((m.date - day).abs().dt.days <= 3)]
+        if len(r):
+            goals = int(r.FTHG.iloc[0] + r.FTAG.iloc[0])
+            x["score"], x["hit"] = "%d-%d" % (r.FTHG.iloc[0], r.FTAG.iloc[0]), (goals > 2) == (x["p"] >= 0.5)
+
+
+def build():
+    warnings = refresh()
+    test = load_json(str(OUT / "backtest.json"))
+    if not test:
+        print("ทดสอบย้อนหลังครั้งแรก ใช้เวลาหลายนาที...")
+        test = backtest()
+    m, elo = history()
+    now = dt.datetime.now(TH)
+    path = OUT / "live.json"
+    if path.exists() and load_json(str(path)) is None:
+        raise SystemExit("อ่าน %s ไม่ได้ หยุดก่อนเขียนทับบันทึกผลจริง" % path)
+    live = load_json(str(path), {})
+    fresh, skipped = upcoming(m, elo, now)
+    live.update(fresh)  # คู่ที่ยังไม่เตะอัปเดตได้ คู่ที่เตะแล้วไม่ถูกแตะ
+    settle_live(live, m)
+    save_json(str(path), live)
+    data = {"made": now.strftime("%d/%m/%Y %H:%M"), "warnings": warnings, "skipped": skipped, "leagues": LEAGUES, "test": test,
+            "live": sorted(live.values(), key=lambda x: x["ts"])}
+    page = (Path(__file__).parent / "ou.html").read_text(encoding="utf-8")
+    tmp = OUT / "index.tmp"  # มือถืออาจกำลังเปิดหน้านี้อยู่ จึงเขียนเสร็จก่อนแล้วค่อยสลับ
+    tmp.write_text(page.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")), encoding="utf-8")
+    os.replace(tmp, OUT / "index.html")
+    print("คู่ที่ยังไม่เตะ %d คู่ (ข้าม %d คู่ ข้อมูลไม่พอ)" % (len(fresh), skipped))
+
+
+# ---------- มือถือ ----------
+FILES = {"/": ("text/html; charset=utf-8", lambda: (OUT / "index.html").read_bytes()),
+         "/ou_icon.png": ("image/png", (Path(__file__).parent / "ou_icon.png").read_bytes),
+         "/ou.webmanifest": ("application/manifest+json", (Path(__file__).parent / "ou.webmanifest").read_bytes)}
+
+
+class Phone(BaseHTTPRequestHandler):
+    """อ่านอย่างเดียว ส่งเฉพาะ 3 ไฟล์ใน FILES และรับเฉพาะเครื่องในบ้านกับ Tailscale"""
+    def do_GET(self):
+        from play_server import allowed_host, allowed_ip  # ใช้เฉพาะในเครื่อง ชุดที่ขึ้นเว็บไม่มีไฟล์นี้
+        kind, body = FILES.get(self.path.split("?")[0], (None, None))
+        ok = allowed_ip(self.client_address[0]) and allowed_host(self.headers.get("Host"))
+        if not ok or not kind:
+            self.send_error(404 if ok else 403)
+            return
+        data = body()
+        self.send_response(200)
+        for k, v in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-cache")):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def keep_fresh():
+    while True:
+        try:
+            build()
+        except (Exception, SystemExit) as e:  # noqa: BLE001  รอบนี้พลาด มือถือยังเห็นหน้าล่าสุด รอบหน้าลองใหม่
+            print("อัปเดตรอบนี้ไม่สำเร็จ:", e)
+        time.sleep(1800)
+
+
+def serve():
+    from play_server import allowed_ip
+    ThreadingHTTPServer.allow_reuse_address = False  # Windows: กันเปิดซ้อนสองหน้าต่างบนพอร์ตเดียวกัน
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", PORT), Phone)
+    except OSError:
+        raise SystemExit("แอปมือถือเปิดอยู่แล้วในอีกหน้าต่าง")
+    if not (OUT / "index.html").exists():
+        build()
+    threading.Thread(target=keep_fresh, daemon=True).start()
+    print("เปิดในมือถือด้วยที่อยู่ใดที่อยู่หนึ่ง (เปิดหน้าต่างนี้ค้างไว้)")
+    for ip in sorted({x[4][0] for x in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}):
+        if allowed_ip(ip):
+            print("  %s http://%s:%d" % ("ทุกที่ผ่าน Tailscale:" if ip.startswith("100.") else "Wi-Fi บ้าน:", ip, PORT))
+    server.serve_forever()
+
+
+def check():
+    for p in (0.3, 0.52, 0.75):
+        row = {x["line"]: x["over"] for x in line_table(total_mean(p))}
+        assert abs(row[2.5] - p) < 1e-4 and row[1.5] > row[2.5] > row[3.5]
+    assert abs(blend([0, 0, 1], 0.9, 0.6) - 0.6) < 1e-9
+    t = pd.DataFrame({"goals": [3, 2, 0], "o": [2.0] * 3, "u": [1.8] * 3})
+    g = graded(t, np.array([0.6, 0.6, 0.3]))
+    assert list(g.hit) == [True, False, True] and np.allclose(g.profit, [1.0, -1.0, 0.8]) and np.allclose(g.conf, [0.6, 0.6, 0.7])
+    m = pd.DataFrame({"league": ["E0"], "HomeTeam": ["A"], "AwayTeam": ["B"], "FTHG": [2], "FTAG": [1], "date": [pd.Timestamp("2026-12-28")]})
+    ts = int(dt.datetime(2026, 12, 28, 20, tzinfo=UK).timestamp())
+    live = {"x": {"ts": ts, "league": "E0", "home": "A", "away": "B", "p": 0.4}, "y": {"ts": ts, "league": "E0", "home": "B", "away": "A", "p": 0.4}}
+    settle_live(live, m)
+    assert live["x"]["score"] == "2-1" and live["x"]["hit"] is False and "score" not in live["y"]
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Phone)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def status(path, host="localhost"):
+        try:
+            return urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (server.server_port, path), headers={"Host": host})).status
+        except urllib.error.HTTPError as e:
+            return e.code
+    assert status("/ou_icon.png") == status("/ou.webmanifest") == 200
+    assert status("/live.json") == status("/../../../CLAUDE.md") == 404 and status("/ou_icon.png", "evil.example") == 403
+    server.shutdown()
+    print("OK")
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    if "--check" in sys.argv:
+        check()
+    elif "--backtest" in sys.argv:
+        refresh()
+        print(json.dumps({k: v for k, v in backtest().items() if k != "recent"}, ensure_ascii=False, indent=1))
+    elif "--serve" in sys.argv:
+        serve()
+    else:
+        build()
+        if "--no-open" not in sys.argv:
+            webbrowser.open((OUT / "index.html").as_uri())

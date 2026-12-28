@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="สูงต่ำ">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="ou_icon.png">
+<link rel="manifest" href="ou.webmanifest">
+<title>สูงต่ำ 2.5</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:light-dark(#f3f5f4,#0f1513);color:light-dark(#16211d,#ecf1ee);font:16px/1.55 "Leelawadee UI","Noto Sans Thai",Thonburi,system-ui,sans-serif}
+form{width:min(320px,calc(100vw - 32px))}
+h1{font-size:26px;margin:0 0 16px}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;border-radius:10px;margin-top:8px}
+input{border:1px solid light-dark(#7d8a84,#6d7a74);background:light-dark(#fff,#19211e);color:inherit}
+button{border:0;background:light-dark(#16211d,#ecf1ee);color:light-dark(#fff,#16211d);font-weight:700;cursor:pointer}
+:focus-visible{outline:2px solid #257de0;outline-offset:2px}
+</style>
+</head>
+<body>
+<form id="f" hidden>
+<h1>สูงต่ำ 2.5 ประตู</h1>
+<label for="p">รหัสผ่าน</label>
+<input id="p" type="password" autocomplete="current-password" required>
+<button>เปิดแอป</button>
+<p id="m" role="alert"></p>
+</form>
+<script type="module">
+const box = Uint8Array.from(atob("/*BOX*/"), c => c.charCodeAt(0));
+const form = document.getElementById("f"), field = document.getElementById("p"), message = document.getElementById("m");
+async function open(password) {
+  const raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: box.slice(0, 16), iterations: 600000}, raw, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+  const packed = await crypto.subtle.decrypt({name: "AES-GCM", iv: box.slice(16, 28)}, key, box.slice(28));
+  const page = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate"))).text();
+  localStorage.setItem("ou-password", password);  // จำไว้ในเครื่องนี้ เปิดครั้งหน้าไม่ต้องพิมพ์ใหม่
+  document.open(); document.write(page); document.close();
+}
+form.onsubmit = async e => {
+  e.preventDefault();
+  message.textContent = "กำลังเปิด…";
+  try { await open(field.value.trim()); } catch { message.textContent = "รหัสไม่ถูกต้อง ลองใหม่อีกครั้ง"; field.select(); }
+};
+const saved = localStorage.getItem("ou-password");
+if (saved) open(saved).catch(() => { localStorage.removeItem("ou-password"); form.hidden = false; message.textContent = "รหัสถูกเปลี่ยน กรุณาใส่รหัสใหม่"; });
+else { form.hidden = false; field.focus(); }
+</script>
+</body>
+</html>

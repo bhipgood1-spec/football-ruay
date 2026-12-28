@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="สูงต่ำ">
+<link rel="apple-touch-icon" href="ou_icon.png">
+<link rel="manifest" href="ou.webmanifest">
+<meta name="robots" content="noindex">
+<title>สูงต่ำ 2.5</title>
+<style>
+:root{color-scheme:light;--bg:#f3f5f4;--card:#fff;--ink:#16211d;--soft:#56645e;--line:#dbe2de;--over:#f47230;--under:#257de0;--good:#008a17;--bad:#c93234;--note:#fff4dc}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1513;--card:#19211e;--ink:#ecf1ee;--soft:#a0ada7;--line:#2e3935;--over:#e76624;--under:#338ced;--good:#3cc552;--bad:#f07a7b;--note:#33290f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Leelawadee UI","Noto Sans Thai",Thonburi,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:860px;margin:auto;padding:calc(28px + env(safe-area-inset-top)) 16px 64px}
+h1{font-size:30px;line-height:1.25;margin:0}h2{font-size:19px;margin:32px 0 10px}p{margin:6px 0}
+.soft{color:var(--soft);font-size:14px}
+.note{background:var(--note);border-radius:10px;padding:12px 16px;margin:18px 0}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:22px 0 18px}
+button{font:inherit;color:var(--soft);background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;cursor:pointer}
+button[aria-selected=true]{color:var(--ink);font-weight:700;border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--under);outline-offset:2px}
+label{display:flex;gap:8px;align-items:center;justify-content:flex-end;font-size:14px;color:var(--soft)}
+select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+details,.box{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:8px 0}
+.box{padding:14px 16px;overflow-x:auto}
+summary{display:grid;grid-template-columns:52px 1fr 190px;gap:14px;align-items:center;padding:14px 16px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+.teams{font-weight:700;overflow-wrap:anywhere}
+.pick{display:flex;justify-content:space-between;align-items:baseline;font-weight:700}
+.pick b{font-size:22px}
+.bar{display:flex;gap:2px;height:8px;margin-top:4px}.bar i{display:block;border-radius:4px}
+.o{background:var(--over)}.u{background:var(--under)}
+.more{border-top:1px solid var(--line);padding:12px 16px 16px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--soft);font-weight:400}tr:last-child td{border:0}
+.key{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.track{position:relative;height:10px;min-width:140px;background:var(--line);border-radius:4px}
+.track i{position:absolute;inset:0 auto 0 0;background:var(--under);border-radius:4px}
+.track s{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
+.yes{color:var(--good)}.no{color:var(--bad)}
+@media(max-width:600px){summary{grid-template-columns:46px 1fr;}.side{grid-column:1/-1}h1{font-size:25px}button{padding:10px 8px}}
+</style>
+</head>
+<body>
+<main>
+<h1>สูงต่ำ 2.5 ประตู</h1>
+<p class="soft" id="made"></p>
+<div class="note" id="truth"></div>
+<div id="warn"></div>
+<nav role="tablist">
+<button role="tab" id="t0" aria-controls="p0">คู่ที่กำลังจะเตะ</button><button role="tab" id="t1" aria-controls="p1">ผลทดสอบ</button><button role="tab" id="t2" aria-controls="p2">บันทึกผลจริง</button>
+</nav>
+<section role="tabpanel" id="p0" aria-labelledby="t0">
+<label>เรียงตาม <select id="sort"><option value="ts">เวลาเตะ</option><option value="conf">โอกาสมากสุดก่อน</option></select></label>
+<div id="games"></div>
+</section>
+<section role="tabpanel" id="p1" aria-labelledby="t1"></section>
+<section role="tabpanel" id="p2" aria-labelledby="t2"></section>
+<p class="soft">ข้อมูล: football-data.co.uk · เป็นการวิเคราะห์สถิติ ไม่รับประกันผล และไม่ใช่คำแนะนำให้เดิมพัน การพนันออนไลน์ผิดกฎหมายในประเทศไทย</p>
+</main>
+<script>
+const D = /*DATA*/null, T = D.test, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => "&#" + c.charCodeAt() + ";");
+const pc = (x, d = 0) => (100 * x).toFixed(d) + "%", signed = x => (x > 0 ? "+" : "") + pc(x, 1);
+const when = (ts, o) => new Date(ts * 1000).toLocaleString("th-TH", {timeZone: "Asia/Bangkok", ...o});
+const day = ts => when(ts, {weekday: "long", day: "numeric", month: "long"}), clock = ts => when(ts, {hour: "2-digit", minute: "2-digit"});
+const conf = x => Math.max(x.p, 1 - x.p), side = p => p >= .5 ? "สูง" : "ต่ำ";
+const bucket = c => T.buckets.find(b => c < b.hi) || T.buckets.at(-1);
+const mark = hit => hit ? '<span class="yes">✓ ถูก</span>' : '<span class="no">✗ ผิด</span>';
+const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+const range = b => b.hi === 1 ? "70% ขึ้นไป" : `${pc(b.lo)} ถึง ${pc(b.hi)}`;
+
+$("made").textContent = `อัปเดต ${D.made} น. เวลาไทย${location.protocol === "file:" ? " ปิดแล้วเปิดแอปใหม่เพื่อดึงข้อมูลล่าสุด" : ""}`;
+$("truth").innerHTML = `<b>ทดสอบย้อนหลัง ${T.all.n.toLocaleString()} คู่ ทายถูก ${pc(T.all.hit, 1)}</b><br>ถ้าวางเงินเท่ากันทุกคู่ตามฝั่งที่แอปบอก ผลคือ ${signed(T.all.roi)} ของเงินที่วาง เพราะค่าน้ำกินส่วนต่าง`;
+$("warn").innerHTML = D.warnings.map(w => `<p class="no">${esc(w)}</p>`).join("");
+
+function game(x) {
+  const c = conf(x), b = bucket(c), odds = x.p >= .5 ? x.o : x.u, avg = a => (a.reduce((s, v) => s + v, 0) / a.length).toFixed(1);
+  return `<details><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])}</span></span>
+<span class="side"><span class="pick"><span>${side(x.p)}</span><b>${pc(c)}</b></span><span class="bar" role="img" aria-label="สูง ${pc(x.p)} ต่ำ ${pc(1 - x.p)}"><i class="o" style="width:${100 * x.p}%"></i><i class="u" style="width:${100 - 100 * x.p}%"></i></span></span></summary>
+<div class="more"><p>คู่ที่แอปให้โอกาส ${range(b)} ในอดีตถูกจริง <b>${pc(b.hit, 1)}</b> จาก ${b.n.toLocaleString()} คู่</p>
+<p>ราคาเฉลี่ย สูง ${x.o.toFixed(2)} ต่ำ ${x.u.toFixed(2)} · ฝั่ง${side(x.p)}ต้องได้ราคาเกิน <b>${(1 / c).toFixed(2)}</b> ถึงจะคุ้มตามโอกาสนี้ ตอนนี้ได้ ${odds.toFixed(2)} (${signed(c * odds - 1)})</p>
+<p>โมเดลสถิติของแอปให้สูง ${pc(x.model)} คาดประตู ${x.lh.toFixed(1)} – ${x.la.toFixed(1)} (แม่นน้อยกว่าตลาด ใช้ประกอบเท่านั้น)</p>
+<p>ประตูรวมในเกมล่าสุดของแต่ละทีม (เก่าไปใหม่)<br>${esc(x.home)}: ${x.form.home.join(" ")} เฉลี่ย ${avg(x.form.home)}<br>${esc(x.away)}: ${x.form.away.join(" ")} เฉลี่ย ${avg(x.form.away)}</p>
+${table(["เส้น", "สูง", "ต่ำ"], x.lines.map(l => [l.line, pc(l.over), pc(1 - l.over)]))}
+<p class="soft">เส้นอื่นคำนวณต่อจากเส้น 2.5 ไม่นับส่วนที่คืนทุน ผลครึ่งนับครึ่ง · ผลการแข่งในระบบถึงวันที่ ${x.data_to}</p></div></details>`;
+}
+
+function games() {
+  const by = $("sort").value, now = Date.now() / 1000, list = D.live.filter(x => x.ts > now);
+  if (!list.length) { $("games").innerHTML = '<div class="box">ยังไม่มีคู่ที่มีราคาครบ ต้นทางมักลงตารางใหม่วันอังคารและวันศุกร์ ลองเปิดแอปใหม่ภายหลัง</div>'; return; }
+  const legend = '<p class="soft"><i class="key o"></i>สูง (3 ประตูขึ้นไป) &nbsp; <i class="key u"></i>ต่ำ (0 ถึง 2 ประตู) &nbsp; กดที่คู่เพื่อดูที่มาของตัวเลข</p>';
+  const skip = D.skipped ? `<p class="soft">ข้าม ${D.skipped} คู่ เพราะไม่มีราคาหรือไม่มีประวัติทีม</p>` : "";
+  if (by === "conf") { $("games").innerHTML = legend + [...list].sort((a, b) => conf(b) - conf(a)).map(x => `<p class="soft">${day(x.ts)}</p>` + game(x)).join("") + skip; return; }
+  let last, html = legend;
+  for (const x of list) { if (day(x.ts) !== last) html += `<h2>${last = day(x.ts)}</h2>`; html += game(x); }
+  $("games").innerHTML = html + skip;
+}
+$("sort").onchange = games; games();
+
+const names = {market: "ราคาตลาดตัดค่าน้ำ (แอปใช้ตัวนี้)", blend: "ผสมตลาดกับโมเดล", model: "โมเดลสถิติอย่างเดียว"};
+$("p1").innerHTML = `<p>สอบกับผลจริง ${T.from} ถึง ${T.to} ใน ${Object.keys(D.leagues).length} ลีก ทุกคู่ใช้ข้อมูลก่อนเตะเท่านั้น</p>
+<h2>แอปบอกโอกาสเท่านี้ ถูกจริงเท่าไร</h2><div class="box">${table(["แอปให้โอกาส", "ถูกจริง", "", "จำนวนคู่", "ผลต่อเงินที่วาง"], T.buckets.map(b => [range(b), `<b>${pc(b.hit, 1)}</b>`,
+  `<div class="track" title="แอปบอกเฉลี่ย ${pc(b.said, 1)} ถูกจริง ${pc(b.hit, 1)}"><i style="width:${100 * b.hit}%"></i><s style="left:${100 * b.said}%"></s></div>`, b.n.toLocaleString(), signed(b.roi)]))}
+<p class="soft">แถบ = ถูกจริง · ขีดตั้ง = ที่แอปบอกไว้ ยิ่งตรงกันยิ่งเชื่อตัวเลขได้</p></div>
+<h2>วิธีไหนแม่นที่สุด</h2><div class="box">${table(["วิธี", "ทายถูก", "ค่าคลาดเคลื่อน (ต่ำดีกว่า)"], Object.keys(names).map(k => [names[k], pc(T.accuracy[k], 1), T.loss[k].toFixed(4)]))}
+<p class="soft">ผสมกับตลาดต่างกันน้อยจนแยกจากความบังเอิญไม่ได้ จึงเลือกวิธีที่ง่ายกว่า โดยเลือกหลังเห็นผลสอบนี้</p></div>
+<h2>ถ้าวางเงินจริงจะเป็นอย่างไร</h2><div class="box">${table(["วิธีเลือก", "คู่", "ถูก", "ผลต่อเงินที่วาง"], [["ทุกคู่ตามฝั่งที่แอปบอก", T.all], ["เฉพาะคู่ที่โมเดลเห็นว่าคุ้มกว่าราคาตลาด", T.against],
+  ...Object.entries(T.seasons).map(([s, v]) => [`ทุกคู่ ฤดูกาล 20${s.slice(0, 2)}/${s.slice(2)}`, v])].map(([n, v]) => [n, v.n.toLocaleString(), pc(v.hit, 1), `${signed(v.roi)} ±${pc(v.roi_err, 1)}`]))}
+<p class="soft">คิดที่ราคาเฉลี่ยหลายเจ้า ยังไม่พบวิธีที่ได้กำไร</p></div>
+<h2>แยกตามลีก</h2><div class="box">${table(["ลีก", "คู่", "แอปบอก", "ถูกจริง", "ผลต่อเงินที่วาง"], Object.entries(T.leagues).filter(([, v]) => v.n).map(([c, v]) => [esc(D.leagues[c]), v.n, pc(v.said, 1), pc(v.hit, 1), `${signed(v.roi)} ±${pc(v.roi_err, 1)}`]))}
+<p class="soft">แต่ละลีกมีคู่น้อย ค่า ± กว้าง ลีกที่ดูเป็นบวกยังแยกจากความบังเอิญไม่ได้</p></div>
+<h2>60 คู่ล่าสุดในชุดทดสอบ</h2><div class="box">${table(["คู่", "วันที่", "แอปบอก", "สกอร์", "ผล"], T.recent.map(r => [`${esc(r.home)} – ${esc(r.away)}`, r.date, `${side(r.p)} ${pc(Math.max(r.p, 1 - r.p))}`, r.score, mark(r.hit)]))}</div>`;
+
+const past = D.live.filter(x => x.ts <= Date.now() / 1000).reverse(), done = past.filter(x => x.score);
+$("p2").innerHTML = `<p>แอปบันทึกตัวเลขไว้ก่อนเตะ หลังเตะแล้วแอปไม่แก้ตัวเลขอีก และใส่ผลให้เองเมื่อต้นทางลงผล</p>` + (done.length ? `<p><b>ถูก ${done.filter(x => x.hit).length} จาก ${done.length} คู่ (${pc(done.filter(x => x.hit).length / done.length)})</b> แอปคาดไว้ ${pc(done.reduce((s, x) => s + conf(x), 0) / done.length)}${done.length < 200 ? " · ตัวอย่างยังน้อยเกินจะสรุป" : ""}</p>` : "")
+  + `<div class="box">${past.length ? table(["คู่", "เตะ", "แอปบอก", "สกอร์", "ผล"], past.map(x => [`${esc(x.home)} – ${esc(x.away)}`, when(x.ts, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}), `${side(x.p)} ${pc(conf(x))}`, x.score || "–", x.score ? mark(x.hit) : "รอผล"])) : "ยังไม่มีคู่ที่เตะแล้ว คู่ในหน้าแรกจะย้ายมาที่นี่หลังเริ่มเตะ"}</div>`;
+
+const tabs = [...document.querySelectorAll("[role=tab]")];
+function show(i) { tabs.forEach((t, n) => { t.setAttribute("aria-selected", n === i); t.tabIndex = n === i ? 0 : -1; $("p" + n).hidden = n !== i; }); }
+tabs.forEach((t, i) => { t.onclick = () => show(i); t.onkeydown = e => { const k = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (k) { const n = (i + k + 3) % 3; show(n); tabs[n].focus(); } }; });
+show(0);
+// แอปบนมือถือค้างหน้าเดิมไว้ เปิดกลับมาหลัง 30 นาทีให้โหลดใหม่
+const opened = Date.now();
+document.addEventListener("visibilitychange", () => { if (!document.hidden && location.protocol !== "file:" && Date.now() - opened > 18e5) location.reload(); });
+</script>
+</body>
+</html>

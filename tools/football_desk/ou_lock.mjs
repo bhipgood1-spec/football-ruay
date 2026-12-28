@@ -32,7 +32,7 @@ if (action === "check") {
 }
 const password = (process.env.OU_PASSWORD || "").trim();
 // ไฟล์ที่เข้ารหัสใครก็โหลดไปเดารหัสได้ รหัสสั้นจึงไม่ปลอดภัย
-if (password.length < 12) { console.error("ตั้ง OU_PASSWORD ใน GitHub Secrets อย่างน้อย 12 ตัวอักษร"); process.exit(1); }
+if (password.length < 12) { console.log("::error::" + (password ? "OU_PASSWORD สั้นกว่า 12 ตัวอักษร" : "ไม่พบ OU_PASSWORD ใน Repository secrets")); process.exit(1); }
 if (action === "unlock" && existsSync(state)) {
   let text;
   try { text = unseal(readFileSync(state), password); } catch { console.error("OU_PASSWORD ไม่ตรงกับบันทึกเดิม หยุดก่อนเขียนทับ"); process.exit(1); }

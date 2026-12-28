@@ -37,6 +37,7 @@ async function open(password) {
   const packed = await crypto.subtle.decrypt({name: "AES-GCM", iv: box.slice(16, 28)}, key, box.slice(28));
   const page = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate"))).text();
   localStorage.setItem("ou-password", password);  // จำไว้ในเครื่องนี้ เปิดครั้งหน้าไม่ต้องพิมพ์ใหม่
+  navigator.storage?.persist?.();  // ขอไม่ให้เบราว์เซอร์ลบรหัสที่จำไว้เมื่อพื้นที่เต็ม
   document.open(); document.write(page); document.close();
 }
 form.onsubmit = async e => {
@@ -45,7 +46,12 @@ form.onsubmit = async e => {
   try { await open(field.value.trim()); } catch { message.textContent = "รหัสไม่ถูกต้อง ลองใหม่อีกครั้ง"; field.select(); }
 };
 const saved = localStorage.getItem("ou-password");
-if (saved) open(saved).catch(() => { localStorage.removeItem("ou-password"); form.hidden = false; message.textContent = "รหัสถูกเปลี่ยน กรุณาใส่รหัสใหม่"; });
+if (saved) open(saved).catch(e => {
+  form.hidden = false;
+  const changed = e.name === "OperationError";  // ถอดรหัสไม่ได้ = รหัสถูกเปลี่ยน เหตุอื่นให้เก็บรหัสเดิมไว้
+  if (changed) localStorage.removeItem("ou-password"); else field.value = saved;
+  message.textContent = changed ? "รหัสถูกเปลี่ยน กรุณาใส่รหัสใหม่" : "เปิดไม่สำเร็จ กดเปิดแอปเพื่อลองอีกครั้ง";
+});
 else { form.hidden = false; field.focus(); }
 </script>
 </body>

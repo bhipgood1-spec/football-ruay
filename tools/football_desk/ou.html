@@ -40,6 +40,8 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--soft
 .track{position:relative;height:10px;min-width:140px;background:var(--line);border-radius:4px}
 .track i{position:absolute;inset:0 auto 0 0;background:var(--under);border-radius:4px}
 .track s{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
+.score{font-size:24px;font-weight:700;text-align:right}.live{color:var(--bad);font-weight:700}
+.now{display:grid;grid-template-columns:1fr auto;gap:4px 14px;align-items:center}
 .yes{color:var(--good)}.no{color:var(--bad)}
 @media(max-width:600px){summary{grid-template-columns:46px 1fr;}.side{grid-column:1/-1}h1{font-size:25px}button{padding:10px 8px}}
 </style>
@@ -54,12 +56,13 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--soft
 <button role="tab" id="t0" aria-controls="p0">คู่ที่กำลังจะเตะ</button><button role="tab" id="t1" aria-controls="p1">ผลทดสอบ</button><button role="tab" id="t2" aria-controls="p2">บันทึกผลจริง</button>
 </nav>
 <section role="tabpanel" id="p0" aria-labelledby="t0">
+<div id="now"></div>
 <label>เรียงตาม <select id="sort"><option value="ts">เวลาเตะ</option><option value="conf">โอกาสมากสุดก่อน</option></select></label>
 <div id="games"></div>
 </section>
 <section role="tabpanel" id="p1" aria-labelledby="t1"></section>
 <section role="tabpanel" id="p2" aria-labelledby="t2"></section>
-<p class="soft">ข้อมูล: football-data.co.uk · เป็นการวิเคราะห์สถิติ ไม่รับประกันผล และไม่ใช่คำแนะนำให้เดิมพัน การพนันออนไลน์ผิดกฎหมายในประเทศไทย</p>
+<p class="soft">ข้อมูล: football-data.co.uk · สกอร์สด: ESPN · เป็นการวิเคราะห์สถิติ ไม่รับประกันผล และไม่ใช่คำแนะนำให้เดิมพัน การพนันออนไลน์ผิดกฎหมายในประเทศไทย</p>
 </main>
 <script>
 const D = /*DATA*/null, T = D.test, $ = id => document.getElementById(id);
@@ -99,7 +102,7 @@ function games() {
   for (const x of list) { if (day(x.ts) !== last) html += `<h2>${last = day(x.ts)}</h2>`; html += game(x); }
   $("games").innerHTML = html + skip;
 }
-$("sort").onchange = games; games();
+$("sort").onchange = games;
 
 const names = {market: "ราคาตลาดตัดค่าน้ำ (แอปใช้ตัวนี้)", blend: "ผสมตลาดกับโมเดล", model: "โมเดลสถิติอย่างเดียว"};
 $("p1").innerHTML = `<p>สอบกับผลจริง ${T.from} ถึง ${T.to} ใน ${Object.keys(D.leagues).length} ลีก ทุกคู่ใช้ข้อมูลก่อนเตะเท่านั้น</p>
@@ -115,9 +118,52 @@ $("p1").innerHTML = `<p>สอบกับผลจริง ${T.from} ถึง
 <p class="soft">แต่ละลีกมีคู่น้อย ค่า ± กว้าง ลีกที่ดูเป็นบวกยังแยกจากความบังเอิญไม่ได้</p></div>
 <h2>60 คู่ล่าสุดในชุดทดสอบ</h2><div class="box">${table(["คู่", "วันที่", "แอปบอก", "สกอร์", "ผล"], T.recent.map(r => [`${esc(r.home)} – ${esc(r.away)}`, r.date, `${side(r.p)} ${pc(Math.max(r.p, 1 - r.p))}`, r.score, mark(r.hit)]))}</div>`;
 
+// <live> สกอร์สดจาก ESPN: เรียกจากเครื่องที่เปิดแอปโดยตรง ไม่ใช้ key และไม่ต้องรอรอบอัปเดตของเว็บ
+const usDay = ts => new Date(ts * 1000).toLocaleDateString("sv", {timeZone: "America/New_York"}).replaceAll("-", "");  // ESPN แบ่งวันตามเวลานิวยอร์ก
+function readScore(x, events, ids) {
+  const teams = e => Object.fromEntries(e.competitions[0].competitors.map(c => [c.homeAway, c]));
+  const e = events.find(e => { const t = teams(e); return t.home.team.id === ids[x.home] && t.away.team.id === ids[x.away]; });
+  if (!e) return;
+  const t = teams(e), s = e.status.type, h = +t.home.score, a = +t.away.score;
+  if (s.name === "STATUS_FULL_TIME") { x.score = `${h}-${a}`; x.hit = (h + a > 2) === (x.p >= .5); }
+  else if (s.state === "in") x.now = {score: `${h}-${a}`, goals: h + a, clock: s.name === "STATUS_HALFTIME" ? "พักครึ่ง" : e.status.displayClock,
+    cancelled: x.now && h + a !== x.now.goals ? h + a < x.now.goals : !!x.now?.cancelled};  // สกอร์ลดลง = ประตูถูกยกเลิก
+  else if (s.state === "post") x.off = true;  // เลื่อน ยกเลิก หรือหยุดกลางคัน ไม่นับผล
+}
+// </live>
+const waiting = () => { const now = Date.now() / 1000; return D.live.filter(x => !x.score && !x.off && x.ts <= now && x.ts > now - 7 * 86400 && D.espn[x.league]); };
+let failed = false, upcomingCount;
+async function poll() {
+  const jobs = {};
+  for (const x of waiting()) (jobs[`${D.espn[x.league].slug}/scoreboard?dates=${usDay(x.ts)}`] ??= []).push(x);
+  const results = await Promise.allSettled(Object.entries(jobs).map(async ([path, list]) => {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${path}`, {cache: "no-store", signal: AbortSignal.timeout(15000)});
+    if (!r.ok) throw Error(r.status);
+    const {events} = await r.json();
+    for (const x of list) readScore(x, events, D.espn[x.league].teams);
+  }));
+  failed = results.some(r => r.status === "rejected");
+  draw();
+}
+function nowCard(x) {
+  const n = x.now, state = x.score ? `จบแล้ว ${mark(x.hit)}` : n ? `<span class="live">● ${esc(n.clock)}</span> รวม ${n.goals} ประตู` : x.off ? "เลื่อนหรือยกเลิก" : D.espn[x.league] ? "รอสกอร์" : "ลีกนี้ไม่มีสกอร์สด";
+  return `<div class="box now"><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])} · แอปบอก ${side(x.p)} ${pc(conf(x))}</span></span>
+<span class="score">${x.score || n?.score || "–"}</span><span>${state}</span>${n?.cancelled && !x.score ? '<span class="live">ยกเลิกประตู</span>' : ""}</div>`;
+}
+function draw() {
+  const now = Date.now() / 1000, today = D.live.filter(x => x.ts <= now && x.ts > now - 6 * 3600).sort((a, b) => !!a.score - !!b.score || b.ts - a.ts), next = D.live.length - D.live.filter(x => x.ts <= now).length;
+  $("now").innerHTML = (today.length ? `<h2>กำลังเตะและเพิ่งจบ</h2><p class="soft">สกอร์อัปเดตเองทุก 30 วินาทีขณะเปิดหน้านี้</p>` : "") + (failed ? '<p class="no">ดึงสกอร์สดบางคู่ไม่ได้ กำลังลองใหม่ทุก 30 วินาที</p>' : "") + today.map(nowCard).join("");
+  if (next !== upcomingCount) { upcomingCount = next; games(); }  // วาดใหม่เฉพาะเมื่อมีคู่เริ่มเตะ คู่ที่กดเปิดดูอยู่จะได้ไม่ปิด
+  record();
+}
+
+function record() {
 const past = D.live.filter(x => x.ts <= Date.now() / 1000).reverse(), done = past.filter(x => x.score);
-$("p2").innerHTML = `<p>แอปบันทึกตัวเลขไว้ก่อนเตะ หลังเตะแล้วแอปไม่แก้ตัวเลขอีก และใส่ผลให้เองเมื่อต้นทางลงผล</p>` + (done.length ? `<p><b>ถูก ${done.filter(x => x.hit).length} จาก ${done.length} คู่ (${pc(done.filter(x => x.hit).length / done.length)})</b> แอปคาดไว้ ${pc(done.reduce((s, x) => s + conf(x), 0) / done.length)}${done.length < 200 ? " · ตัวอย่างยังน้อยเกินจะสรุป" : ""}</p>` : "")
-  + `<div class="box">${past.length ? table(["คู่", "เตะ", "แอปบอก", "สกอร์", "ผล"], past.map(x => [`${esc(x.home)} – ${esc(x.away)}`, when(x.ts, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}), `${side(x.p)} ${pc(conf(x))}`, x.score || "–", x.score ? mark(x.hit) : "รอผล"])) : "ยังไม่มีคู่ที่เตะแล้ว คู่ในหน้าแรกจะย้ายมาที่นี่หลังเริ่มเตะ"}</div>`;
+$("p2").innerHTML = `<p>แอปบันทึกตัวเลขไว้ก่อนเตะ หลังเตะแล้วแอปไม่แก้ตัวเลขอีก และใส่ผลให้เองทันทีที่จบเกม</p>` + (done.length ? `<p><b>ถูก ${done.filter(x => x.hit).length} จาก ${done.length} คู่ (${pc(done.filter(x => x.hit).length / done.length)})</b> แอปคาดไว้ ${pc(done.reduce((s, x) => s + conf(x), 0) / done.length)}${done.length < 200 ? " · ตัวอย่างยังน้อยเกินจะสรุป" : ""}</p>` : "")
+  + `<div class="box">${past.length ? table(["คู่", "เตะ", "แอปบอก", "สกอร์", "ผล"], past.map(x => [`${esc(x.home)} – ${esc(x.away)}`, when(x.ts, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}), `${side(x.p)} ${pc(conf(x))}`, x.score || x.now?.score || "–", x.score ? mark(x.hit) : x.off ? "เลื่อนหรือยกเลิก" : x.now ? `<span class="live">${esc(x.now.clock)}</span>` : "รอผล"])) : "ยังไม่มีคู่ที่เตะแล้ว คู่ในหน้าแรกจะย้ายมาที่นี่หลังเริ่มเตะ"}</div>`;
+}
+draw(); poll();
+setInterval(() => document.hidden || poll(), 30000);
 
 const tabs = [...document.querySelectorAll("[role=tab]")];
 function show(i) { tabs.forEach((t, n) => { t.setAttribute("aria-selected", n === i); t.tabIndex = n === i ? 0 : -1; $("p" + n).hidden = n !== i; }); }
@@ -125,7 +171,7 @@ tabs.forEach((t, i) => { t.onclick = () => show(i); t.onkeydown = e => { const k
 show(0);
 // แอปบนมือถือค้างหน้าเดิมไว้ เปิดกลับมาหลัง 30 นาทีให้โหลดใหม่
 const opened = Date.now();
-document.addEventListener("visibilitychange", () => { if (!document.hidden && location.protocol !== "file:" && Date.now() - opened > 18e5) location.reload(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) return; if (location.protocol !== "file:" && Date.now() - opened > 18e5) location.reload(); else poll(); });
 </script>
 </body>
 </html>

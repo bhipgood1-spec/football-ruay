@@ -29,6 +29,7 @@ jobs:
           path: ~/powerboost-football-data
           key: football-data-2627
       - run: node tools/football_desk/ou_lock.mjs check
+      - run: node tools/football_desk/ou_live.test.mjs
       - run: node tools/football_desk/ou_lock.mjs unlock
         env:
           OU_PASSWORD: ${{ secrets.OU_PASSWORD }}

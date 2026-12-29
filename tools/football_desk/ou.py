@@ -45,6 +45,8 @@ LEAGUES = {"E0": "อังกฤษ พรีเมียร์ลีก", "E1"
            "N1": "เนเธอร์แลนด์ เอเรดิวิซี", "B1": "เบลเยียม โปรลีก", "P1": "โปรตุเกส ปรีไมราลีกา", "T1": "ตุรกี ซูเปอร์ลีก", "G1": "กรีซ ซูเปอร์ลีก"}
 COLUMNS = ["Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "HST", "AST", "Avg>2.5", "Avg<2.5"]
 BUCKETS = [0.50, 0.55, 0.60, 0.65, 0.70, 1.01]  # ความมั่นใจของฝั่งที่เลือก
+# shortcut: รหัสทีมของ ESPN จับคู่จากสกอร์ฤดูกาล 26/27 ทีมเลื่อนชั้นต้องเพิ่มทุกเดือนสิงหาคม · ESPN ไม่มีสกอร์ SC2 และ SC3 สองลีกนี้รอผลจาก football-data
+ESPN = json.loads((Path(__file__).parent / "ou_espn.json").read_text(encoding="utf-8"))
 LINES = [1.5, 2.0, 2.25, 2.5, 2.75, 3.0, 3.5]
 
 
@@ -254,7 +256,7 @@ def build():
     live.update(fresh)  # คู่ที่ยังไม่เตะอัปเดตได้ คู่ที่เตะแล้วไม่ถูกแตะ
     settle_live(live, m)
     save_json(str(path), live)
-    data = {"made": now.strftime("%d/%m/%Y %H:%M"), "warnings": warnings, "skipped": skipped, "leagues": LEAGUES, "test": test,
+    data = {"made": now.strftime("%d/%m/%Y %H:%M"), "warnings": warnings, "skipped": skipped, "leagues": LEAGUES, "espn": ESPN, "test": test,
             "live": sorted(live.values(), key=lambda x: x["ts"])}
     page = (Path(__file__).parent / "ou.html").read_text(encoding="utf-8")
     tmp = OUT / "index.tmp"  # มือถืออาจกำลังเปิดหน้านี้อยู่ จึงเขียนเสร็จก่อนแล้วค่อยสลับ
@@ -328,6 +330,8 @@ def check():
     live = {"x": {"ts": ts, "league": "E0", "home": "A", "away": "B", "p": 0.4}, "y": {"ts": ts, "league": "E0", "home": "B", "away": "A", "p": 0.4}}
     settle_live(live, m)
     assert live["x"]["score"] == "2-1" and live["x"]["hit"] is False and "score" not in live["y"]
+    for x in ESPN.values():
+        assert len(set(x["teams"].values())) == len(x["teams"])  # สองทีมใช้รหัสเดียวกัน = สกอร์สลับคู่
     server = ThreadingHTTPServer(("127.0.0.1", 0), Phone)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 

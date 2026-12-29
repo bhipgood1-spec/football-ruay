@@ -1,0 +1,18 @@
+// ตรวจการอ่านสกอร์สด: node ou_live.test.mjs (ไม่ต่อเน็ต)
+import assert from "node:assert";
+import {readFileSync} from "node:fs";
+const page = readFileSync(new URL("ou.html", import.meta.url), "utf8");
+const {readScore, usDay} = new Function(page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay}")();
+const ids = {A: "1", B: "2"};
+const event = (h, a, name, state) => [{status: {displayClock: "60'", type: {name, state}}, competitions: [{competitors: [
+  {homeAway: "away", score: String(a), team: {id: "2"}}, {homeAway: "home", score: String(h), team: {id: "1"}}]}]}];
+const x = {home: "A", away: "B", p: .6}, live = (h, a) => readScore(x, event(h, a, "STATUS_SECOND_HALF", "in"), ids);
+live(2, 0); assert.deepEqual(x.now, {score: "2-0", goals: 2, clock: "60'", cancelled: false});
+live(2, 1); live(2, 0); assert(x.now.cancelled && x.now.score === "2-0");  // VAR ยกเลิกประตู
+live(2, 0); assert(x.now.cancelled);
+live(2, 1); assert(!x.now.cancelled && !x.score);  // ยังไม่จบ ห้ามสรุปผล
+readScore(x, event(2, 1, "STATUS_FULL_TIME", "post"), ids); assert(x.score === "2-1" && x.hit === true);
+const off = {home: "A", away: "B", p: .6}; readScore(off, event(0, 0, "STATUS_POSTPONED", "post"), ids); assert(off.off && !off.score);
+const swapped = {home: "B", away: "A", p: .6}; readScore(swapped, event(2, 1, "STATUS_FULL_TIME", "post"), ids); assert(!swapped.score);
+assert.equal(usDay(Date.UTC(2026, 11, 28, 20, 45) / 1000), "20261228");
+console.log("OK");

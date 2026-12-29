@@ -42,6 +42,7 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--soft
 .track s{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
 .score{font-size:24px;font-weight:700;text-align:right}.live{color:var(--bad);font-weight:700}
 .now{display:grid;grid-template-columns:1fr auto;gap:4px 14px;align-items:center}
+a{color:var(--under)}
 .yes{color:var(--good)}.no{color:var(--bad)}
 @media(max-width:600px){summary{grid-template-columns:46px 1fr;}.side{grid-column:1/-1}h1{font-size:25px}button{padding:10px 8px}}
 </style>
@@ -132,8 +133,10 @@ function readScore(x, events, ids) {
 }
 // </live>
 const waiting = () => { const now = Date.now() / 1000; return D.live.filter(x => !x.score && !x.off && x.ts <= now && x.ts > now - 7 * 86400 && D.espn[x.league]); };
-let failed = false, upcomingCount;
+let failed = false, busy = false, upcomingCount;
 async function poll() {
+  if (busy) return;  // เน็ตช้า: กันคำตอบเก่ามาทับคำตอบใหม่
+  busy = true;
   const jobs = {};
   for (const x of waiting()) (jobs[`${D.espn[x.league].slug}/scoreboard?dates=${usDay(x.ts)}`] ??= []).push(x);
   const results = await Promise.allSettled(Object.entries(jobs).map(async ([path, list]) => {
@@ -143,16 +146,17 @@ async function poll() {
     for (const x of list) readScore(x, events, D.espn[x.league].teams);
   }));
   failed = results.some(r => r.status === "rejected");
+  busy = false;
   draw();
 }
 function nowCard(x) {
-  const n = x.now, state = x.score ? `จบแล้ว ${mark(x.hit)}` : n ? `<span class="live">● ${esc(n.clock)}</span> รวม ${n.goals} ประตู` : x.off ? "เลื่อนหรือยกเลิก" : D.espn[x.league] ? "รอสกอร์" : "ลีกนี้ไม่มีสกอร์สด";
+  const n = x.now, state = x.score ? `จบแล้ว ${mark(x.hit)}` : n ? `<span class="live">● ${esc(n.clock)}</span> รวม ${n.goals} ประตู` : x.off ? "เลื่อนหรือยกเลิก" : D.espn[x.league] ? "รอสกอร์" : `<a href="https://www.livescores.com/football/scotland/${{SC2: "league-1", SC3: "league-2"}[x.league]}/" target="_blank" rel="noopener">ดูสกอร์ใน LiveScore</a>`;  // สองลีกนี้ ESPN ไม่มี
   return `<div class="box now"><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])} · แอปบอก ${side(x.p)} ${pc(conf(x))}</span></span>
 <span class="score">${x.score || n?.score || "–"}</span><span>${state}</span>${n?.cancelled && !x.score ? '<span class="live">ยกเลิกประตู</span>' : ""}</div>`;
 }
 function draw() {
   const now = Date.now() / 1000, today = D.live.filter(x => x.ts <= now && x.ts > now - 6 * 3600).sort((a, b) => !!a.score - !!b.score || b.ts - a.ts), next = D.live.length - D.live.filter(x => x.ts <= now).length;
-  $("now").innerHTML = (today.length ? `<h2>กำลังเตะและเพิ่งจบ</h2><p class="soft">สกอร์อัปเดตเองทุก 30 วินาทีขณะเปิดหน้านี้</p>` : "") + (failed ? '<p class="no">ดึงสกอร์สดบางคู่ไม่ได้ กำลังลองใหม่ทุก 30 วินาที</p>' : "") + today.map(nowCard).join("");
+  $("now").innerHTML = (today.length ? `<h2>กำลังเตะและเพิ่งจบ</h2><p class="soft">สกอร์อัปเดตเองทุก 10 วินาทีขณะเปิดหน้านี้ · <a href="https://www.livescores.com/football/live/" target="_blank" rel="noopener">เทียบกับ LiveScore</a></p>` : "") + (failed ? '<p class="no">ดึงสกอร์สดบางคู่ไม่ได้ กำลังลองใหม่ทุก 10 วินาที</p>' : "") + today.map(nowCard).join("");
   if (next !== upcomingCount) { upcomingCount = next; games(); }  // วาดใหม่เฉพาะเมื่อมีคู่เริ่มเตะ คู่ที่กดเปิดดูอยู่จะได้ไม่ปิด
   record();
 }
@@ -163,7 +167,7 @@ $("p2").innerHTML = `<p>แอปบันทึกตัวเลขไว้�
   + `<div class="box">${past.length ? table(["คู่", "เตะ", "แอปบอก", "สกอร์", "ผล"], past.map(x => [`${esc(x.home)} – ${esc(x.away)}`, when(x.ts, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}), `${side(x.p)} ${pc(conf(x))}`, x.score || x.now?.score || "–", x.score ? mark(x.hit) : x.off ? "เลื่อนหรือยกเลิก" : x.now ? `<span class="live">${esc(x.now.clock)}</span>` : "รอผล"])) : "ยังไม่มีคู่ที่เตะแล้ว คู่ในหน้าแรกจะย้ายมาที่นี่หลังเริ่มเตะ"}</div>`;
 }
 draw(); poll();
-setInterval(() => document.hidden || poll(), 30000);
+setInterval(() => document.hidden || poll(), 10000)  /* ESPN เก็บแคช 7 วินาที ถี่กว่านี้ไม่ได้สกอร์ใหม่ขึ้น */;
 
 const tabs = [...document.querySelectorAll("[role=tab]")];
 function show(i) { tabs.forEach((t, n) => { t.setAttribute("aria-selected", n === i); t.tabIndex = n === i ? 0 : -1; $("p" + n).hidden = n !== i; }); }

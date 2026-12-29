@@ -167,7 +167,8 @@ $("p2").innerHTML = `<p>แอปบันทึกตัวเลขไว้�
   + `<div class="box">${past.length ? table(["คู่", "เตะ", "แอปบอก", "สกอร์", "ผล"], past.map(x => [`${esc(x.home)} – ${esc(x.away)}`, when(x.ts, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}), `${side(x.p)} ${pc(conf(x))}`, x.score || x.now?.score || "–", x.score ? mark(x.hit) : x.off ? "เลื่อนหรือยกเลิก" : x.now ? `<span class="live">${esc(x.now.clock)}</span>` : "รอผล"])) : "ยังไม่มีคู่ที่เตะแล้ว คู่ในหน้าแรกจะย้ายมาที่นี่หลังเริ่มเตะ"}</div>`;
 }
 draw(); poll();
-setInterval(() => document.hidden || poll(), 10000)  /* ESPN เก็บแคช 7 วินาที ถี่กว่านี้ไม่ได้สกอร์ใหม่ขึ้น */;
+// ดึงซ้ำเฉพาะช่วงเตะ (3 ชม. แรก) คู่เก่าที่ยังไม่มีผลดึงครั้งเดียวตอนเปิดหน้า · ESPN เก็บแคช 7 วินาที ถี่กว่า 10 ไม่ได้สกอร์ใหม่ขึ้น
+setInterval(() => document.hidden || (failed || waiting().some(x => x.ts > Date.now() / 1000 - 3 * 3600) ? poll() : draw()), 10000);
 
 const tabs = [...document.querySelectorAll("[role=tab]")];
 function show(i) { tabs.forEach((t, n) => { t.setAttribute("aria-selected", n === i); t.tabIndex = n === i ? 0 : -1; $("p" + n).hidden = n !== i; }); }

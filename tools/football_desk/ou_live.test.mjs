@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import {readFileSync} from "node:fs";
 const page = readFileSync(new URL("ou.html", import.meta.url), "utf8");
-const {readScore, usDay} = new Function(page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay}")();
+const {readScore, usDay, lineResult} = new Function(page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult}")();
 const ids = {A: "1", B: "2"};
 const event = (h, a, name, state) => [{status: {displayClock: "60'", type: {name, state}}, competitions: [{competitors: [
   {homeAway: "away", score: String(a), team: {id: "2"}}, {homeAway: "home", score: String(h), team: {id: "1"}}]}]}];
@@ -15,4 +15,6 @@ readScore(x, event(2, 1, "STATUS_FULL_TIME", "post"), ids); assert(x.score === "
 const off = {home: "A", away: "B", p: .6}; readScore(off, event(0, 0, "STATUS_POSTPONED", "post"), ids); assert(off.off && !off.score);
 const swapped = {home: "B", away: "A", p: .6}; readScore(swapped, event(2, 1, "STATUS_FULL_TIME", "post"), ids); assert(!swapped.score);
 assert.equal(usDay(Date.UTC(2026, 11, 28, 20, 45) / 1000), "20261228");
+for (const [goals, line, over, want] of [[3, 2.5, true, 1], [2, 2.5, true, -1], [3, 3, true, 0], [3, 3, false, 0], [3, 2.75, true, .5], [3, 2.75, false, -.5], [2, 2.25, true, -.5], [2, 2.25, false, .5], [4, 3.5, false, -1]])
+  assert.equal(lineResult(goals, line, over), want, `${goals} ${line} ${over}`);
 console.log("OK");

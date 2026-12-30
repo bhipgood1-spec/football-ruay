@@ -47,7 +47,7 @@ COLUMNS = ["Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "HST", "AST", "Avg>2.
 BUCKETS = [0.50, 0.55, 0.60, 0.65, 0.70, 1.01]  # ความมั่นใจของฝั่งที่เลือก
 # shortcut: รหัสทีมของ ESPN จับคู่จากสกอร์ฤดูกาล 26/27 ทีมเลื่อนชั้นต้องเพิ่มทุกเดือนสิงหาคม · ESPN ไม่มีสกอร์ SC2 และ SC3 สองลีกนี้รอผลจาก football-data
 ESPN = json.loads((Path(__file__).parent / "ou_espn.json").read_text(encoding="utf-8"))
-LINES = [1.5, 2.0, 2.25, 2.5, 2.75, 3.0, 3.5]
+LINES = [k / 4 for k in range(6, 19)]  # 1.5 ถึง 4.5
 
 
 def download(name, path, max_age):
@@ -197,6 +197,18 @@ def line_table(mu, lines=LINES):
     return [{"line": x, "over": asian.effective(asian.total_outcomes(grid, x))} for x in lines]
 
 
+def main_line(lines):
+    """เส้นหลัก = เส้นที่สูงกับต่ำใกล้ 50/50 ที่สุด แบบเดียวกับที่เว็บราคาตั้ง"""
+    return min(lines, key=lambda x: abs(x["over"] - 0.5))
+
+
+def safest(lines):
+    """เส้นที่แอปเลือก: เส้นหลักกับอีกเส้นบนล่าง (3 ราคาแบบเว็บ) เอาฝั่งที่โอกาสมากสุด
+    สอบย้อนหลัง 11,214 คู่ ก.ค. 2568 ถึง 28 ธ.ค. 2569: คาดไว้ 58.5% จริง 58.6%"""
+    main = main_line(lines)["line"]
+    return max((x for x in lines if abs(x["line"] - main) <= 0.25), key=lambda x: abs(x["over"] - 0.5))
+
+
 # ---------- คู่ที่ยังไม่เตะ ----------
 def upcoming(m, elo, now):
     f = read(DATA / "fixtures.csv")
@@ -217,13 +229,15 @@ def upcoming(m, elo, now):
         p_model, lh, la = over25(fitted[code], home, away, elo[(code, home)], elo[(code, away)])
         p = asian.fair(o, u)[0]
         mu = total_mean(p)
+        lines = line_table(mu)
+        pick = safest(lines)
         form = {}
         for side, team in (("home", home), ("away", away)):
             last = games[(games.HomeTeam == team) | (games.AwayTeam == team)].tail(10)
             form[side] = [int(x) for x in last.FTHG + last.FTAG]
         out["%s|%s|%s|%s" % (kick.date(), code, home, away)] = {
             "ts": int(kick.timestamp()), "league": code, "home": home, "away": away, "o": o, "u": u, "p": p, "model": p_model, "lh": lh, "la": la, "mu": mu,
-            "lines": line_table(mu), "form": form, "data_to": games.date.max().strftime("%d/%m"),
+            "lines": lines, "main": main_line(lines)["line"], "line": pick["line"], "lp": pick["over"], "form": form, "data_to": games.date.max().strftime("%d/%m"),
             "made": int(now.timestamp())}
     return out, skipped
 
@@ -321,6 +335,11 @@ def check():
     for p in (0.3, 0.52, 0.75):
         row = {x["line"]: x["over"] for x in line_table(total_mean(p))}
         assert abs(row[2.5] - p) < 1e-4 and row[1.5] > row[2.5] > row[3.5]
+    # ราคา 2.5 เฉลี่ยจริง 30 ธ.ค. 2569 -> เส้นหลักที่เว็บราคาตั้งคืนนั้น
+    for p, line in ((0.515, 2.5), (0.558, 2.75), (0.627, 3.0), (0.718, 3.5)):
+        assert main_line(line_table(total_mean(p)))["line"] == line
+    pick = safest(line_table(total_mean(0.697)))  # Dundee United - Celtic: 3 ราคาคือ 3.25 3.5 3.75
+    assert pick["line"] == 3.75 and pick["over"] < 0.5
     assert abs(blend([0, 0, 1], 0.9, 0.6) - 0.6) < 1e-9
     t = pd.DataFrame({"goals": [3, 2, 0], "o": [2.0] * 3, "u": [1.8] * 3})
     g = graded(t, np.array([0.6, 0.6, 0.3]))

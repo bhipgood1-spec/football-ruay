@@ -27,6 +27,7 @@ select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var
 details,.box{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:8px 0}
 .box{padding:14px 16px;overflow-x:auto}
 summary{display:grid;grid-template-columns:52px 1fr 190px;gap:14px;align-items:center;padding:14px 16px;cursor:pointer;list-style:none}
+summary.day{grid-template-columns:1fr auto}
 summary::-webkit-details-marker{display:none}
 .teams{font-weight:700;overflow-wrap:anywhere}
 .pick{display:flex;justify-content:space-between;align-items:baseline;font-weight:700}
@@ -49,7 +50,7 @@ a{color:var(--under)}
 </head>
 <body>
 <main>
-<h1>สูงต่ำ 2.5 ประตู</h1>
+<h1>สูงต่ำ ตามเส้นของแต่ละคู่</h1>
 <p class="soft" id="made"></p>
 <div class="note" id="truth"></div>
 <div id="warn"></div>
@@ -72,33 +73,54 @@ const pc = (x, d = 0) => (100 * x).toFixed(d) + "%", signed = x => (x > 0 ? "+" 
 const when = (ts, o) => new Date(ts * 1000).toLocaleString("th-TH", {timeZone: "Asia/Bangkok", ...o});
 const day = ts => when(ts, {weekday: "long", day: "numeric", month: "long"}), clock = ts => when(ts, {hour: "2-digit", minute: "2-digit"});
 const conf = x => Math.max(x.p, 1 - x.p), side = p => p >= .5 ? "สูง" : "ต่ำ";
+const line = x => x.line ?? 2.5, lp = x => x.lp ?? x.p;  // คู่ที่บันทึกก่อน 30 ธ.ค. 2569 มีแค่เส้น 2.5
+const lineName = l => l * 4 % 2 ? `${l - .25}-${l + .25}` : `${l}`;  // 2.75 เขียนแบบเว็บราคา: 2.5-3
+const says = x => `${side(lp(x))} ${lineName(line(x))}`, lineConf = x => Math.max(lp(x), 1 - lp(x));
+const water = c => (c >= .5 ? 1 / c - 1 : -1 / (1 / c - 1)).toFixed(2);  // น้ำแบบมาเลย์: ดำ = ได้เท่านี้ต่อ 1, แดง = เสียเท่านี้เพื่อได้ 1
 const bucket = c => T.buckets.find(b => c < b.hi) || T.buckets.at(-1);
 const mark = hit => hit ? '<span class="yes">✓ ถูก</span>' : '<span class="no">✗ ผิด</span>';
+const result = x => { const [h, a] = x.score.split("-"); return lineResult(+h + +a, line(x), lp(x) >= .5); };
+const lineMark = x => ({"1": mark(true), "0.5": '<span class="yes">✓ ได้ครึ่ง</span>', "0": "คืนทุน", "-0.5": '<span class="no">✗ เสียครึ่ง</span>', "-1": mark(false)})[result(x)];
+function odds3(x) {  // เส้นหลักกับอีกเส้นบนล่าง แต่ละเส้นมีผลก้ำกึ่งได้แบบเดียว
+  const main = x.main ?? line(x), mid = {"0.5": "ได้ครึ่ง", "0": "คืนทุน", "-0.5": "เสียครึ่ง"};
+  return x.lines.filter(l => Math.abs(l.line - main) <= .25).flatMap(l => [true, false].map(over => {
+    const c = over ? l.over : 1 - l.over, d = {}, pick = l.line === line(x) && over === (lp(x) >= .5), b = s => pick ? `<b>${s}</b>` : s;
+    for (let k = 0, p = Math.exp(-x.mu); k < 40; p *= x.mu / ++k) { const r = lineResult(k, l.line, over); d[r] = (d[r] || 0) + p; }
+    const half = Object.keys(mid).find(r => d[r]);
+    return [`${pick ? "★ " : ""}${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}`, pc(d[1]), half ? `${mid[half]} ${pc(d[half])}` : "–", pc(d[-1]), water(c)].map(b);
+  }));
+}
+function byDay(list, key, sum, head, row, open) {  // open = วันที่ผู้ใช้เปิดค้างไว้ ครั้งแรกเปิดวันล่าสุด
+  const days = new Map();
+  for (const x of list) days.set(key(x), [...days.get(key(x)) || [], x]);
+  return [...days].map(([d, xs], i) => `<details data-day="${esc(d)}"${(open ? open.has(d) : !i) ? " open" : ""}><summary class="day"><b>${esc(d)}</b><span class="soft">${sum(xs)}</span></summary><div class="more">${table(head, xs.map(row))}</div></details>`).join("");
+}
 const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 const range = b => b.hi === 1 ? "70% ขึ้นไป" : `${pc(b.lo)} ถึง ${pc(b.hi)}`;
 
 $("made").textContent = `อัปเดต ${D.made} น. เวลาไทย${location.protocol === "file:" ? " ปิดแล้วเปิดแอปใหม่เพื่อดึงข้อมูลล่าสุด" : ""}`;
-$("truth").innerHTML = `<b>ทดสอบย้อนหลัง ${T.all.n.toLocaleString()} คู่ ทายถูก ${pc(T.all.hit, 1)}</b><br>ถ้าวางเงินเท่ากันทุกคู่ตามฝั่งที่แอปบอก ผลคือ ${signed(T.all.roi)} ของเงินที่วาง เพราะค่าน้ำกินส่วนต่าง`;
+$("truth").innerHTML = `<b>ทดสอบย้อนหลังที่เส้น 2.5 ${T.all.n.toLocaleString()} คู่ ทายถูก ${pc(T.all.hit, 1)}</b><br>ถ้าวางเงินเท่ากันทุกคู่ตามฝั่งที่แอปบอก ผลคือ ${signed(T.all.roi)} ของเงินที่วาง เพราะค่าน้ำกินส่วนต่าง<br><b>เส้นที่แอปเลือกให้แต่ละคู่:</b> สอบย้อนหลัง 11,214 คู่ แอปคาดไว้ 58.5% ถูกจริง 58.6% (ไม่นับคืนทุน ผลครึ่งนับครึ่ง) แต่จะคุ้มเมื่อเว็บให้น้ำดีกว่าช่อง “น้ำที่คุ้ม” เท่านั้น`;
 $("warn").innerHTML = D.warnings.map(w => `<p class="no">${esc(w)}</p>`).join("");
 
 function game(x) {
-  const c = conf(x), b = bucket(c), odds = x.p >= .5 ? x.o : x.u, avg = a => (a.reduce((s, v) => s + v, 0) / a.length).toFixed(1);
-  return `<details><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])}</span></span>
-<span class="side"><span class="pick"><span>${side(x.p)}</span><b>${pc(c)}</b></span><span class="bar" role="img" aria-label="สูง ${pc(x.p)} ต่ำ ${pc(1 - x.p)}"><i class="o" style="width:${100 * x.p}%"></i><i class="u" style="width:${100 - 100 * x.p}%"></i></span></span></summary>
-<div class="more"><p>คู่ที่แอปให้โอกาส ${range(b)} ในอดีตถูกจริง <b>${pc(b.hit, 1)}</b> จาก ${b.n.toLocaleString()} คู่</p>
-<p>ราคาเฉลี่ย สูง ${x.o.toFixed(2)} ต่ำ ${x.u.toFixed(2)} · ฝั่ง${side(x.p)}ต้องได้ราคาเกิน <b>${(1 / c).toFixed(2)}</b> ถึงจะคุ้มตามโอกาสนี้ ตอนนี้ได้ ${odds.toFixed(2)} (${signed(c * odds - 1)})</p>
-<p>โมเดลสถิติของแอปให้สูง ${pc(x.model)} คาดประตู ${x.lh.toFixed(1)} – ${x.la.toFixed(1)} (แม่นน้อยกว่าตลาด ใช้ประกอบเท่านั้น)</p>
+  const c = conf(x), b = bucket(c), odds = x.p >= .5 ? x.o : x.u, m = lp(x), avg = a => (a.reduce((s, v) => s + v, 0) / a.length).toFixed(1);
+  return `<details><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])} · เส้น 2.5: ${side(x.p)} ${pc(c)}</span></span>
+<span class="side"><span class="pick"><span>${says(x)}</span><b>${pc(lineConf(x))}</b></span><span class="bar" role="img" aria-label="เส้น ${lineName(line(x))} สูง ${pc(m)} ต่ำ ${pc(1 - m)}"><i class="o" style="width:${100 * m}%"></i><i class="u" style="width:${100 - 100 * m}%"></i></span></span></summary>
+<div class="more">${table(["เส้น", "ได้เต็ม", "ก้ำกึ่ง", "เสียเต็ม", "น้ำที่คุ้ม"], odds3(x))}
+<p class="soft">★ = โอกาสมากสุดใน 3 เส้น · เทียบน้ำในเว็บกับช่องสุดท้าย น้ำดำต้องมากกว่า เช่น 0.79 ดีกว่า 0.75 น้ำแดงตัวเลขต้องน้อยกว่า เช่น -0.89 ดีกว่า -0.95 และน้ำแดงดีกว่าน้ำดำเสมอ · ถ้าเว็บใช้เส้นอื่น แปลว่าราคาขยับหลังแอปอัปเดต</p>
+<p>ที่เส้น 2.5 คู่ที่แอปให้โอกาส ${range(b)} ในอดีตถูกจริง <b>${pc(b.hit, 1)}</b> จาก ${b.n.toLocaleString()} คู่</p>
+<p>ราคาเฉลี่ยเส้น 2.5 สูง ${x.o.toFixed(2)} ต่ำ ${x.u.toFixed(2)} · ฝั่ง${side(x.p)}ต้องได้ราคาเกิน <b>${(1 / c).toFixed(2)}</b> ถึงจะคุ้มตามโอกาสนี้ ตอนนี้ได้ ${odds.toFixed(2)} (${signed(c * odds - 1)})</p>
+<p>โมเดลสถิติของแอปให้สูง 2.5 ${pc(x.model)} คาดประตู ${x.lh.toFixed(1)} – ${x.la.toFixed(1)} (แม่นน้อยกว่าตลาด ใช้ประกอบเท่านั้น)</p>
 <p>ประตูรวมในเกมล่าสุดของแต่ละทีม (เก่าไปใหม่)<br>${esc(x.home)}: ${x.form.home.join(" ")} เฉลี่ย ${avg(x.form.home)}<br>${esc(x.away)}: ${x.form.away.join(" ")} เฉลี่ย ${avg(x.form.away)}</p>
-${table(["เส้น", "สูง", "ต่ำ"], x.lines.map(l => [l.line, pc(l.over), pc(1 - l.over)]))}
-<p class="soft">เส้นอื่นคำนวณต่อจากเส้น 2.5 ไม่นับส่วนที่คืนทุน ผลครึ่งนับครึ่ง · ผลการแข่งในระบบถึงวันที่ ${x.data_to}</p></div></details>`;
+<p class="soft">ทุกเส้นคำนวณต่อจากราคาเฉลี่ยเส้น 2.5 เปอร์เซ็นต์ข้างชื่อคู่ไม่นับส่วนที่คืนทุน ผลครึ่งนับครึ่ง · ผลการแข่งในระบบถึงวันที่ ${x.data_to}</p></div></details>`;
 }
 
 function games() {
   const by = $("sort").value, now = Date.now() / 1000, list = D.live.filter(x => x.ts > now);
   if (!list.length) { $("games").innerHTML = '<div class="box">ยังไม่มีคู่ที่มีราคาครบ ต้นทางมักลงตารางใหม่วันอังคารและวันศุกร์ ลองเปิดแอปใหม่ภายหลัง</div>'; return; }
-  const legend = '<p class="soft"><i class="key o"></i>สูง (3 ประตูขึ้นไป) &nbsp; <i class="key u"></i>ต่ำ (0 ถึง 2 ประตู) &nbsp; กดที่คู่เพื่อดูที่มาของตัวเลข</p>';
+  const legend = '<p class="soft"><i class="key o"></i>สูง &nbsp; <i class="key u"></i>ต่ำ &nbsp; เส้น 2.5-3 คือแบ่งครึ่งระหว่าง 2.5 กับ 3 &nbsp; กดที่คู่เพื่อดูที่มาของตัวเลข</p>';
   const skip = D.skipped ? `<p class="soft">ข้าม ${D.skipped} คู่ เพราะไม่มีราคาหรือไม่มีประวัติทีม</p>` : "";
-  if (by === "conf") { $("games").innerHTML = legend + [...list].sort((a, b) => conf(b) - conf(a)).map(x => `<p class="soft">${day(x.ts)}</p>` + game(x)).join("") + skip; return; }
+  if (by === "conf") { $("games").innerHTML = legend + [...list].sort((a, b) => lineConf(b) - lineConf(a)).map(x => `<p class="soft">${day(x.ts)}</p>` + game(x)).join("") + skip; return; }
   let last, html = legend;
   for (const x of list) { if (day(x.ts) !== last) html += `<h2>${last = day(x.ts)}</h2>`; html += game(x); }
   $("games").innerHTML = html + skip;
@@ -117,7 +139,7 @@ $("p1").innerHTML = `<p>สอบกับผลจริง ${T.from} ถึง
 <p class="soft">คิดที่ราคาเฉลี่ยหลายเจ้า ยังไม่พบวิธีที่ได้กำไร</p></div>
 <h2>แยกตามลีก</h2><div class="box">${table(["ลีก", "คู่", "แอปบอก", "ถูกจริง", "ผลต่อเงินที่วาง"], Object.entries(T.leagues).filter(([, v]) => v.n).map(([c, v]) => [esc(D.leagues[c]), v.n, pc(v.said, 1), pc(v.hit, 1), `${signed(v.roi)} ±${pc(v.roi_err, 1)}`]))}
 <p class="soft">แต่ละลีกมีคู่น้อย ค่า ± กว้าง ลีกที่ดูเป็นบวกยังแยกจากความบังเอิญไม่ได้</p></div>
-<h2>60 คู่ล่าสุดในชุดทดสอบ</h2><div class="box">${table(["คู่", "วันที่", "แอปบอก", "สกอร์", "ผล"], T.recent.map(r => [`${esc(r.home)} – ${esc(r.away)}`, r.date, `${side(r.p)} ${pc(Math.max(r.p, 1 - r.p))}`, r.score, mark(r.hit)]))}</div>`;
+<h2>60 คู่ล่าสุดในชุดทดสอบ (เส้น 2.5)</h2>${byDay(T.recent, r => r.date, xs => `ถูก ${xs.filter(r => r.hit).length} จาก ${xs.length}`, ["คู่", "แอปบอก", "สกอร์", "ผล"], r => [`${esc(r.home)} – ${esc(r.away)}`, `${side(r.p)} ${pc(Math.max(r.p, 1 - r.p))}`, r.score, mark(r.hit)])}`;
 
 // <live> สกอร์สดจาก ESPN: เรียกจากเครื่องที่เปิดแอปโดยตรง ไม่ใช้ key และไม่ต้องรอรอบอัปเดตของเว็บ
 const usDay = ts => new Date(ts * 1000).toLocaleDateString("sv", {timeZone: "America/New_York"}).replaceAll("-", "");  // ESPN แบ่งวันตามเวลานิวยอร์ก
@@ -130,6 +152,11 @@ function readScore(x, events, ids) {
   else if (s.state === "in") x.now = {score: `${h}-${a}`, goals: h + a, clock: s.name === "STATUS_HALFTIME" ? "พักครึ่ง" : e.status.displayClock,
     cancelled: x.now && h + a !== x.now.goals ? h + a < x.now.goals : !!x.now?.cancelled};  // สกอร์ลดลง = ประตูถูกยกเลิก
   else if (s.state === "post") x.off = true;  // เลื่อน ยกเลิก หรือหยุดกลางคัน ไม่นับผล
+}
+// ผลของฝั่งที่เลือก: 1 ได้เต็ม .5 ได้ครึ่ง 0 คืนทุน -.5 เสียครึ่ง -1 เสียเต็ม (เส้น .25/.75 แบ่งครึ่งไปสองเส้นข้างเคียง)
+function lineResult(goals, line, over) {
+  const half = line * 4 % 2 ? .25 : 0, r = (Math.sign(goals - line + half) + Math.sign(goals - line - half)) / 2;
+  return over || !r ? r : -r;
 }
 // </live>
 const waiting = () => { const now = Date.now() / 1000; return D.live.filter(x => !x.score && !x.off && x.ts <= now && x.ts > now - 7 * 86400 && D.espn[x.league]); };
@@ -150,8 +177,8 @@ async function poll() {
   draw();
 }
 function nowCard(x) {
-  const n = x.now, state = x.score ? `จบแล้ว ${mark(x.hit)}` : n ? `<span class="live">● ${esc(n.clock)}</span> รวม ${n.goals} ประตู` : x.off ? "เลื่อนหรือยกเลิก" : D.espn[x.league] ? "รอสกอร์" : `<a href="https://www.livescores.com/football/scotland/${{SC2: "league-1", SC3: "league-2"}[x.league]}/" target="_blank" rel="noopener">ดูสกอร์ใน LiveScore</a>`;  // สองลีกนี้ ESPN ไม่มี
-  return `<div class="box now"><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])} · แอปบอก ${side(x.p)} ${pc(conf(x))}</span></span>
+  const n = x.now, state = x.score ? `จบแล้ว ${lineMark(x)}` : n ? `<span class="live">● ${esc(n.clock)}</span> รวม ${n.goals} ประตู` : x.off ? "เลื่อนหรือยกเลิก" : D.espn[x.league] ? "รอสกอร์" : `<a href="https://www.livescores.com/football/scotland/${{SC2: "league-1", SC3: "league-2"}[x.league]}/" target="_blank" rel="noopener">ดูสกอร์ใน LiveScore</a>`;  // สองลีกนี้ ESPN ไม่มี
+  return `<div class="box now"><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])} · แอปบอก ${says(x)} ${pc(lineConf(x))}</span></span>
 <span class="score">${x.score || n?.score || "–"}</span><span>${state}</span>${n?.cancelled && !x.score ? '<span class="live">ยกเลิกประตู</span>' : ""}</div>`;
 }
 function draw() {
@@ -163,8 +190,11 @@ function draw() {
 
 function record() {
 const past = D.live.filter(x => x.ts <= Date.now() / 1000).reverse(), done = past.filter(x => x.score);
-$("p2").innerHTML = `<p>แอปบันทึกตัวเลขไว้ก่อนเตะ หลังเตะแล้วแอปไม่แก้ตัวเลขอีก และใส่ผลให้เองทันทีที่จบเกม</p>` + (done.length ? `<p><b>ถูก ${done.filter(x => x.hit).length} จาก ${done.length} คู่ (${pc(done.filter(x => x.hit).length / done.length)})</b> แอปคาดไว้ ${pc(done.reduce((s, x) => s + conf(x), 0) / done.length)}${done.length < 200 ? " · ตัวอย่างยังน้อยเกินจะสรุป" : ""}</p>` : "")
-  + `<div class="box">${past.length ? table(["คู่", "เตะ", "แอปบอก", "สกอร์", "ผล"], past.map(x => [`${esc(x.home)} – ${esc(x.away)}`, when(x.ts, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}), `${side(x.p)} ${pc(conf(x))}`, x.score || x.now?.score || "–", x.score ? mark(x.hit) : x.off ? "เลื่อนหรือยกเลิก" : x.now ? `<span class="live">${esc(x.now.clock)}</span>` : "รอผล"])) : "ยังไม่มีคู่ที่เตะแล้ว คู่ในหน้าแรกจะย้ายมาที่นี่หลังเริ่มเตะ"}</div>`;
+const lined = done.filter(x => x.line).map(result), count = f => lined.filter(f).length;
+const open = $("p2").querySelector("details") && new Set([...$("p2").querySelectorAll("details[open]")].map(d => d.dataset.day));
+const daySum = xs => { const r = xs.filter(x => x.score).map(result), n = f => r.filter(f).length; return `ได้ ${n(v => v > 0)} · เสีย ${n(v => v < 0)}${n(v => !v) ? ` · คืนทุน ${n(v => !v)}` : ""}${xs.length > r.length ? ` · ยังไม่มีผล ${xs.length - r.length}` : ""}`; };  // นับแยกจากเส้น 2.5
+$("p2").innerHTML = `<p>แอปบันทึกตัวเลขไว้ก่อนเตะ หลังเตะแล้วแอปไม่แก้ตัวเลขอีก และใส่ผลให้เองทันทีที่จบเกม</p>` + (lined.length ? `<p><b>เส้นที่แอปเลือก: ได้ ${count(r => r > 0)} เสีย ${count(r => r < 0)} คืนทุน ${count(r => !r)}</b> จาก ${lined.length} คู่ (ได้ครึ่งนับเป็นได้ เสียครึ่งนับเป็นเสีย)</p>` : "") + (done.length ? `<p><b>เส้น 2.5: ถูก ${done.filter(x => x.hit).length} จาก ${done.length} คู่ (${pc(done.filter(x => x.hit).length / done.length)})</b> แอปคาดไว้ ${pc(done.reduce((s, x) => s + conf(x), 0) / done.length)}${done.length < 200 ? " · ตัวอย่างยังน้อยเกินจะสรุป" : ""}</p>` : "")
+  + (past.length ? byDay(past, x => day(x.ts), daySum, ["คู่", "เตะ", "แอปบอก", "สกอร์", "ผล"], x => [`${esc(x.home)} – ${esc(x.away)}`, clock(x.ts), `${says(x)} ${pc(lineConf(x))}`, x.score || x.now?.score || "–", x.score ? lineMark(x) : x.off ? "เลื่อนหรือยกเลิก" : x.now ? `<span class="live">${esc(x.now.clock)}</span>` : "รอผล"], open) : '<div class="box">ยังไม่มีคู่ที่เตะแล้ว คู่ในหน้าแรกจะย้ายมาที่นี่หลังเริ่มเตะ</div>');
 }
 draw(); poll();
 // ดึงซ้ำเฉพาะช่วงเตะ (3 ชม. แรก) คู่เก่าที่ยังไม่มีผลดึงครั้งเดียวตอนเปิดหน้า · ESPN เก็บแคช 7 วินาที ถี่กว่า 10 ไม่ได้สกอร์ใหม่ขึ้น

@@ -192,6 +192,11 @@ def total_mean(p_over):
     return brentq(lambda mu: 1 - math.exp(-mu) * (1 + mu + mu * mu / 2) - p_over, 0.05, 12)
 
 
+def mean_at(line, p_over):
+    """เหมือน total_mean แต่เริ่มจากเส้นใดก็ได้"""
+    return brentq(lambda mu: line_table(mu, [line])[0]["over"] - p_over, 0.05, 12)
+
+
 def line_table(mu, lines=LINES):
     grid = model.grid(mu / 2, mu / 2, 0.0)
     return [{"line": x, "over": asian.effective(asian.total_outcomes(grid, x))} for x in lines]
@@ -210,10 +215,44 @@ def safest(lines):
 
 
 # ---------- คู่ที่ยังไม่เตะ ----------
+def espn_total(event):
+    """ราคาสูง/ต่ำล่าสุดในข้อมูล ESPN -> (เส้น, สูง, ต่ำ) แบบทศนิยม ไม่มีหรืออ่านไม่ได้ = None"""
+    def decimal(american):
+        v = 100.0 if american == "EVEN" else float(american)
+        return 1 + (v / 100 if v > 0 else 100 / -v)
+    try:
+        total = event["competitions"][0]["odds"][0]["total"]
+        over, under = total["over"]["close"], total["under"]["close"]
+        line, o, u = float(over["line"][1:]), decimal(over["odds"]), decimal(under["odds"])
+        return (line, o, u) if over["line"][1:] == under["line"][1:] and usable(o, u) else None
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError, ZeroDivisionError):
+        return None
+
+
+def espn_price(code, home, away, kick, days):
+    """ราคาที่ใหม่กว่า football-data (ซึ่งลงสัปดาห์ละสองครั้ง) เทียบราคาเว็บที่เจ้าของใช้ 13 คู่ 30 ธ.ค. 2569: ประตูรวมคาดต่าง 0.015 ของเดิมต่าง 0.086"""
+    league = ESPN.get(code)
+    if not league or home not in league["teams"] or away not in league["teams"]:
+        return None
+    path = "%s/scoreboard?dates=%s" % (league["slug"], kick.astimezone(ZoneInfo("America/New_York")).strftime("%Y%m%d"))
+    if path not in days:
+        try:
+            with urllib.request.urlopen("https://site.api.espn.com/apis/site/v2/sports/soccer/" + path, timeout=20) as r:
+                days[path] = json.load(r).get("events", [])
+        except (OSError, ValueError) as e:  # ดึงไม่ได้ = ใช้ราคา football-data ตามเดิม
+            print("ราคา ESPN %s ไม่ได้: %s" % (path, e))
+            days[path] = []
+    for event in days[path]:
+        ids = {t["homeAway"]: t["team"]["id"] for t in event["competitions"][0]["competitors"]}
+        if ids == {"home": league["teams"][home], "away": league["teams"][away]}:
+            return espn_total(event)
+    return None
+
+
 def upcoming(m, elo, now):
     f = read(DATA / "fixtures.csv")
     f = f[f.Div.isin(list(LEAGUES))].dropna(subset=["Date", "Time", "HomeTeam", "AwayTeam"])
-    fitted, out, skipped = {}, {}, 0
+    fitted, out, skipped, days = {}, {}, 0, {}
     for r in f.to_dict("records"):
         kick = dt.datetime.strptime(r["Date"] + " " + r["Time"], "%d/%m/%Y %H:%M").replace(tzinfo=UK)
         if kick <= now:
@@ -229,6 +268,10 @@ def upcoming(m, elo, now):
         p_model, lh, la = over25(fitted[code], home, away, elo[(code, home)], elo[(code, away)])
         p = asian.fair(o, u)[0]
         mu = total_mean(p)
+        price = espn_price(code, home, away, kick, days) if kick - now < dt.timedelta(days=2) else None
+        if price:
+            mu = mean_at(price[0], asian.fair(*price[1:])[0])
+            p = line_table(mu, [2.5])[0]["over"]
         lines = line_table(mu)
         pick = safest(lines)
         form = {}
@@ -236,7 +279,7 @@ def upcoming(m, elo, now):
             last = games[(games.HomeTeam == team) | (games.AwayTeam == team)].tail(10)
             form[side] = [int(x) for x in last.FTHG + last.FTAG]
         out["%s|%s|%s|%s" % (kick.date(), code, home, away)] = {
-            "ts": int(kick.timestamp()), "league": code, "home": home, "away": away, "o": o, "u": u, "p": p, "model": p_model, "lh": lh, "la": la, "mu": mu,
+            "ts": int(kick.timestamp()), "league": code, "home": home, "away": away, "o": o, "u": u, "p": p, "model": p_model, "lh": lh, "la": la, "mu": mu, "price": price,
             "lines": lines, "main": main_line(lines)["line"], "line": pick["line"], "lp": pick["over"], "form": form, "data_to": games.date.max().strftime("%d/%m"),
             "made": int(now.timestamp())}
     return out, skipped
@@ -338,6 +381,10 @@ def check():
     # ราคา 2.5 เฉลี่ยจริง 30 ธ.ค. 2569 -> เส้นหลักที่เว็บราคาตั้งคืนนั้น
     for p, line in ((0.515, 2.5), (0.558, 2.75), (0.627, 3.0), (0.718, 3.5)):
         assert main_line(line_table(total_mean(p)))["line"] == line
+    assert abs(mean_at(3.5, line_table(3.3, [3.5])[0]["over"]) - 3.3) < 1e-6
+    quote = lambda o, u, line="2.5": {"competitions": [{"odds": [{"total": {"over": {"close": {"line": "o" + line, "odds": o}}, "under": {"close": {"line": "u2.5", "odds": u}}}}]}]}
+    assert np.allclose(espn_total(quote("-125", "EVEN")), (2.5, 1.8, 2.0)) and espn_total(quote("OFF", "+100")) is None
+    assert espn_total(quote("-125", "+100", "3.5")) is None and espn_total({"competitions": [{}]}) is None
     pick = safest(line_table(total_mean(0.697)))  # Dundee United - Celtic: 3 ราคาคือ 3.25 3.5 3.75
     assert pick["line"] == 3.75 and pick["over"] < 0.5
     assert abs(blend([0, 0, 1], 0.9, 0.6) - 0.6) < 1e-9

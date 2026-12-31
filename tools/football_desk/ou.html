@@ -45,6 +45,8 @@ th:first-child,td:first-child{text-align:left}th{font-size:13px;color:var(--soft
 .score{font-size:24px;font-weight:700;text-align:right}.live{color:var(--bad);font-weight:700}
 .now{display:grid;grid-template-columns:1fr auto;gap:4px 14px;align-items:center}
 a{color:var(--under)}
+.act{color:var(--card);background:var(--ink);border:0;border-radius:10px;padding:11px 16px;font-weight:700}
+summary.how{display:block;color:var(--under)}ol{margin:0;padding-left:22px}
 .yes{color:var(--good)}.no{color:var(--bad)}
 @media(max-width:600px){summary{grid-template-columns:46px 1fr;}.side{grid-column:1/-1}h1{font-size:25px}button{padding:10px 8px}}
 </style>
@@ -60,6 +62,13 @@ a{color:var(--under)}
 </nav>
 <section role="tabpanel" id="p0" aria-labelledby="t0">
 <div id="now"></div>
+<div class="box"><button class="act" id="paste">วางน้ำจากเว็บ</button><p class="soft" id="pasted" aria-live="polite">กดปุ่ม “ดึงน้ำ” ในหน้าเว็บราคาก่อน แล้วกลับมากดปุ่มนี้ แอปจะเติมน้ำให้ทุกคู่</p></div>
+<details data-k="how"><summary class="how">วิธีใส่ปุ่ม “ดึงน้ำ” ใน iPhone (ทำครั้งเดียว)</summary><div class="more"><ol>
+<li>กด <button class="act" id="code">คัดลอกโค้ดปุ่ม</button> <span id="coded" aria-live="polite"></span></li>
+<li>เปิด Safari (ไม่ใช่หน้าเว็บที่เด้งในแอปอื่น) เปิดหน้าไหนก็ได้ กดแชร์ แล้วเลือก “เพิ่มบุ๊กมาร์ก” ตั้งชื่อว่า ดึงน้ำ แล้วบันทึก</li>
+<li>เปิดรายการบุ๊กมาร์ก กดค้างที่ “ดึงน้ำ” เลือก “แก้ไข” ลบที่อยู่เดิมออก วางโค้ดแทน แล้วบันทึก</li></ol>
+<p><b>ใช้ทุกครั้ง:</b> เปิดหน้าราคาบอลใน Safari เป็นภาษาอังกฤษ (ENGLISH) กดบุ๊กมาร์ก “ดึงน้ำ” กดแถบ “คัดลอกน้ำ” ที่ขึ้นมา แล้วกลับมากด “วางน้ำจากเว็บ”</p>
+<p class="soft">ปุ่มอ่านเฉพาะตารางราคาที่เห็นบนจอ ไม่อ่านรหัสหรือยอดเงิน ไม่กดเดิมพัน และไม่ส่งข้อมูลไปที่ไหน น้ำที่ได้คือน้ำตอนกด</p></div></details>
 <div id="sets"></div>
 <label>เรียงตาม <select id="sort"><option value="ts">เวลาเตะ</option><option value="conf">โอกาสมากสุดก่อน</option></select></label>
 <div id="games"></div>
@@ -94,7 +103,7 @@ function verdict(x) {  // เทียบทุกตัวเลือกที
 }
 function odds3(x) {  // เส้นที่เว็บน่าจะมี แต่ละเส้นมีผลก้ำกึ่งได้แบบเดียว
   const mid = {"0.5": "ได้ครึ่ง", "0": "คืนทุน", "-0.5": "เสียครึ่ง"};
-  return offered(x.league, x.lines).flatMap(l => [true, false].map(over => {
+  return offered(x.league, x.lines, x.site).flatMap(l => [true, false].map(over => {
     const c = over ? l.over : 1 - l.over, d = spread(x.mu, l.line, over), pick = l.line === line(x) && over === (lp(x) >= .5), b = s => pick ? `<b>${s}</b>` : s;
     const half = Object.keys(mid).find(r => d[r]);
     return [`${pick ? "★ " : ""}${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}`, pc(d[1]), half ? `${mid[half]} ${pc(d[half])}` : "–", pc(d[-1]), water(c)].map(b).concat(`<input data-w="${esc(id(x))}|${l.line}|${over}" value="${esc(waters[`${id(x)}|${l.line}|${over}`] || "")}" autocomplete="off" aria-label="น้ำในเว็บ ${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}">`);
@@ -127,12 +136,13 @@ ${x.price ? `<p>คิดจากราคาตลาดเวลา ${clock(x
 <p class="soft">ทุกเส้นคำนวณต่อจากราคาข้างบน เปอร์เซ็นต์ข้างชื่อคู่ไม่นับส่วนที่คืนทุน ผลครึ่งนับครึ่ง · ผลการแข่งในระบบถึงวันที่ ${x.data_to}</p></div></details>`;
 }
 
+const siteWater = x => { const w = waters[`${id(x)}|${line(x)}|${lp(x) >= .5}`]; return w ? `<br><span class="soft">เว็บ ${esc(w)}</span>` : ""; };
 function sets() {
   const all = nightList(D.live, Date.now() / 1000).sort((a, b) => lineConf(b) - lineConf(a));
   const plan = [["ชุด 8 คู่", 0, 8], ["ชุด 5 คู่", 0, 5], ["ชุด 3 คู่ ชุดที่ 1", 0, 3], ["ชุด 3 คู่ ชุดที่ 2 (ไม่ซ้ำชุดที่ 1)", 3, 6]];
   $("sets").innerHTML = !all.length ? "" : `<h2>คัดจาก ${all.length} คู่ที่วิเคราะห์ได้</h2><p class="soft">รอบ${day(all[0].ts - 43200)} นับเที่ยงถึงเที่ยง · เรียงจากโอกาสมากสุดตามเส้นราคา ชุดเล็กคือหัวแถวของชุดใหญ่</p><p class="soft">${priced ? `เช็กราคาล่าสุดเมื่อ ${clock(priced)}` : ""}${priceFailed ? ' <span class="no">ดึงราคาล่าสุดบางคู่ไม่ได้ คู่นั้นใช้ราคารอบก่อน</span>' : ""}</p>` + plan.filter(([, , to]) => all.length >= to).map(([name, from, to]) => {
     const xs = all.slice(from, to), ds = xs.map(x => spread(x.mu, line(x), lp(x) >= .5)), every = f => pc(ds.reduce((s, d) => s * f(d), 1), 1);
-    return `<details data-k="${name}"${to === 3 ? " open" : ""}><summary class="day"><b>${name}</b><span class="soft">ไม่เสียเลย ${every(d => (d[1] || 0) + (d[.5] || 0) + (d[0] || 0))}</span></summary><div class="more">${table(["คู่", "เลือก", "โอกาส", "น้ำที่คุ้ม"], xs.map(x => [`${esc(x.home)} – ${esc(x.away)}<br><span class="soft">${clock(x.ts)}</span>`, says(x), `<b>${pc(lineConf(x), 1)}</b>`, water(lineConf(x))]))}
+    return `<details data-k="${name}"${to === 3 ? " open" : ""}><summary class="day"><b>${name}</b><span class="soft">ไม่เสียเลย ${every(d => (d[1] || 0) + (d[.5] || 0) + (d[0] || 0))}</span></summary><div class="more">${table(["คู่", "เลือก", "โอกาส", "น้ำที่คุ้ม"], xs.map(x => [`${esc(x.home)} – ${esc(x.away)}<br><span class="soft">${clock(x.ts)}</span>`, says(x), `<b>${pc(lineConf(x), 1)}</b>`, water(lineConf(x)) + siteWater(x)]))}
 <p class="soft">ได้เต็มทุกคู่ ${every(d => d[1])} · ไม่เสียเลย = ทุกคู่ได้หรือคืนทุน · ยิ่งหลายคู่ยิ่งยาก และยังไม่พบชุดแบบไหนที่พิสูจน์ได้ว่าทำกำไร</p></div></details>`;
   }).join("");
 }
@@ -229,7 +239,9 @@ function readPrice(e) {
   const price = [+o.line.slice(1), decimal(o.odds), decimal(u.odds)];
   return price.every(Number.isFinite) && price[1] > 1 && price[2] > 1 ? price : null;
 }
-function offered(league, lines) {  // เหมือน offered ใน ou.py
+function offered(league, lines, site) {  // เหมือน offered ใน ou.py แต่ถ้ารู้เส้นจริงจากเว็บ (site) ใช้เส้นนั้น
+  const real = lines.filter(c => site?.includes(c.line));
+  if (real.length) return real;
   const far = c => Math.abs(c.over - .5), near = [...lines].sort((a, b) => far(a) - far(b));
   return ["E2", "E3"].includes(league) ? lines.filter(c => near.indexOf(c) < 2) : lines.filter(c => Math.abs(c.line - near[0].line) <= .25);
 }
@@ -239,8 +251,43 @@ function reprice(x, price, made) {
   for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; overChance(mid, l, []) < want ? lo = mid : hi = mid; }
   const mu = lo * Math.exp(learned.b[x.league] || 0), lines = Array.from({length: 13}, (_, i) => 1.5 + i / 4).map(line => ({line, over: overChance(mu, line, learned.w)}));
   const far = c => Math.abs(c.over - .5), main = lines.reduce((a, b) => far(b) < far(a) ? b : a).line;
-  const pick = offered(x.league, lines).reduce((a, b) => far(b) > far(a) ? b : a);
-  Object.assign(x, {price, made, mu, lines, main, line: pick.line, lp: pick.over, p: lines[4].over});
+  Object.assign(x, {price, made, mu, lines, main, p: lines[4].over});
+  choose(x);
+}
+function choose(x) {
+  const far = c => Math.abs(c.over - .5), pick = offered(x.league, x.lines, x.site).reduce((a, b) => far(b) > far(a) ? b : a);
+  Object.assign(x, {line: pick.line, lp: pick.over});
+}
+// น้ำจากเว็บ: ชื่อย่อของ football-data เทียบชื่อเต็มในเว็บ ทุกคำต้องเป็นตัวอักษรที่เรียงอยู่ในคำเต็ม (weds = wednesday)
+const NICK = {"wolves": "wolverhampton", "qpr": "queens park rangers", "ath madrid": "atletico madrid", "ath bilbao": "athletic", "la coruna": "deportivo", "paris sg": "paris saint", "rennes": "rennais", "hearts": "heart", "sp braga": "braga", "sp lisbon": "sporting",
+  "pau fc": "pau", "oud heverlee leuven": "leuven", "fc koln": "cologne", "sociedad b": "sociedad", "celta b": "celta", "olympiakos": "olympiacos", "levadeiakos": "levadiakos", "asteras tripolis": "asteras", "amedspor": "amed", "erzurumspor": "erzurum", "buyuksehyr": "basaksehir"};
+const plain = s => s.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").replace(/ø/gi, "o").replace(/ı/g, "i").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function sameTeam(short, full) {
+  const s = plain(short);
+  return [s, NICK[s]].some(name => {
+    const words = plain(full).split(" ");
+    return name && name.split(" ").every(t => {
+      const i = words.findIndex(w => { let k = 0; for (const c of w) if (c === t[k]) k++; return w[0] === t[0] && k === t.length; });
+      return i >= 0 && words.splice(i, 1);
+    });
+  });
+}
+function readSite(text, list, now) {  // แถวจาก grab() -> [[คู่, [[เส้น, น้ำสูง, น้ำต่ำ], ...]], ...] เฉพาะคู่ที่ยังไม่เตะ
+  const found = new Map(), half = s => s.split("-").reduce((a, v, _, all) => a + v / all.length, 0);
+  let cur;
+  for (const row of text.split("#")) {
+    const [time = "", names = "", odds = ""] = row.split("|"), [home, away = ""] = names.split("~");
+    if (time || names) {  // แถวที่ไม่มีเวลาและชื่อคือเส้นเพิ่มของคู่ก่อนหน้า
+      cur = list.find(x => {
+        const [d, t] = new Date(x.ts * 1000).toLocaleString("en-GB", {timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).split(", ");
+        return x.ts > now && x.lines && time.includes(t) && (time.includes(d) || !/\d\/\d/.test(time)) && sameTeam(x.home, home) && sameTeam(x.away, away);
+      });
+      if (found.has(cur)) cur = null;  // รายการพิเศษชื่อซ้ำ เช่น เตะมุม ใช้แถวแรก
+    }
+    const m = cur && odds.replaceAll("~", " ").match(/(\d(?:\.5)?(?:-\d(?:\.5)?)?) +(-?[01]\.\d\d) +u +(-?[01]\.\d\d)/);
+    if (m) found.set(cur, [...found.get(cur) || [], [half(m[1]), m[2], m[3]]]);
+  }
+  return [...found];
 }
 // ทุกคู่ในรอบเดียวกับคู่ถัดไป (เที่ยงถึงเที่ยงเวลาไทย) รวมคู่ที่เตะแล้ว ชุดจะได้ไม่เปลี่ยนเพราะบางคู่เริ่มเตะ
 function nightList(list, now) {
@@ -256,6 +303,62 @@ for (const x of D.live) {
   const s = saved[id(x)];
   if (s && s.made > x.made) { reprice(x, s.price, s.made); if (x.score) { const [h, a] = x.score.split("-"); x.hit = (+h + +a > 2) === (x.p >= .5); } }
 }
+// น้ำที่วางมาเก็บในเครื่องแบบเดียวกับราคา เปิดแอปใหม่ก่อนเตะยังอยู่ และบันทึกผลตรงกับที่เห็น
+let site = {};
+try { site = JSON.parse(localStorage.ouSite || "{}"); } catch { /* ไม่มีที่เก็บหรือเสีย = ให้วางใหม่ */ }
+function useSite(x) {
+  const s = site[id(x)];
+  if (!s || !x.lines) return;
+  for (const l of x.lines) for (const over of [true, false]) delete waters[`${id(x)}|${l.line}|${over}`];
+  for (const [l, o, u] of s.rows) { waters[`${id(x)}|${l}|true`] = o; waters[`${id(x)}|${l}|false`] = u; }
+  x.site = s.rows.map(r => r[0]);
+  choose(x);
+}
+D.live.forEach(useSite);
+function siteNote() {
+  const now = Date.now() / 1000, round = nightList(D.live, now).filter(x => x.ts > now), has = round.filter(x => site[id(x)]), none = round.filter(x => !site[id(x)]);
+  if (has.length) $("pasted").innerHTML = `<b>มีน้ำจากเว็บ ${has.length} จาก ${round.length} คู่</b> วางล่าสุด ${clock(Math.max(...has.map(x => site[id(x)].at)))} น. แอปเลือกเฉพาะเส้นที่เว็บมีจริง${none.length ? `<br>ไม่เจอ: ${none.map(x => esc(`${x.home} – ${x.away}`)).join(", ")}` : ""}`;
+}
+siteNote();
+$("paste").onclick = async () => {
+  let text;
+  try { text = await navigator.clipboard.readText(); } catch { text = prompt("วางน้ำที่คัดลอกมาในช่องนี้"); }
+  if (!text) return;
+  const now = Date.now() / 1000, rows = readSite(text, D.live, now);
+  if (!rows.length) { $("pasted").innerHTML = '<span class="no">ไม่เจอคู่ที่ตรงกับแอป ใช้ของเดิมต่อ เช็กว่ากดปุ่ม “ดึงน้ำ” ในหน้าราคาบอลแล้ว และหน้านั้นเป็นภาษาอังกฤษ (ENGLISH)</span>'; return; }
+  for (const [x, r] of rows) { site[id(x)] = {at: now, rows: r}; useSite(x); }
+  try { localStorage.ouSite = JSON.stringify(site); } catch { /* ที่เก็บเต็มหรือถูกปิด น้ำอยู่จนกว่าจะปิดหน้า */ }
+  siteNote(); games();
+};
+// ปุ่ม “ดึงน้ำ”: ทำงานในหน้าเว็บราคา ไม่ใช่ในแอป จึงใช้ตัวแปรของแอปไม่ได้ และห้ามมีคอมเมนต์ข้างใน
+function grab() {
+  const all = [], text = c => c.innerText.trim().replace(/\s*\n\s*/g, "~").replace(/\s+/g, " ").replace(/[|#]/g, " ");
+  const walk = w => {
+    try {
+      const rows = [...w.document.querySelectorAll("tr")].filter(r => r.cells.length > 3).map(r => [...r.cells].slice(0, 3).map(text)), odds = c => / u[ ~]+-?[01]\.\d\d/.test(c[2].replace(/~/g, " "));
+      if (rows.some(odds)) all.push(...rows.filter(c => c[1].includes("~") || odds(c)).map(c => c.join("|")));
+    } catch (e) { }
+    for (let i = 0; i < w.frames.length; i++) walk(w.frames[i]);
+  };
+  walk(window);
+  const v = window.visualViewport, b = document.createElement("button"), out = all.join("#");
+  b.textContent = all.length ? "คัดลอกน้ำ " + all.length + " แถว (แตะที่นี่)" : "ไม่เจอตารางราคา เปิดหน้าราคาบอลก่อน (แตะเพื่อปิด)";
+  b.style.cssText = "position:absolute;z-index:2147483647;border:0;background:#0a7a2f;color:#fff;font-weight:700;left:" + v.pageLeft + "px;top:" + v.pageTop + "px;width:" + v.width + "px;padding:" + v.width / 18 + "px 0;font-size:" + v.width / 20 + "px";
+  b.onclick = async () => {
+    if (!all.length || b.done) return b.remove();
+    try { await navigator.clipboard.writeText(out); } catch (e) {
+      const t = document.createElement("textarea");
+      t.value = out; document.body.append(t); t.select(); const ok = document.execCommand("copy"); t.remove();
+      if (!ok) { b.textContent = "คัดลอกไม่ได้ ลองแตะอีกครั้ง"; return; }
+    }
+    b.done = true; b.textContent = "คัดลอกแล้ว กลับไปกดวางในแอป (แตะเพื่อปิด)";
+  };
+  document.body.append(b);
+}
+$("code").onclick = async () => {
+  const code = `javascript:${encodeURIComponent(`(${grab})()`)}`;
+  try { await navigator.clipboard.writeText(code); $("coded").textContent = "คัดลอกแล้ว"; } catch { prompt("คัดลอกข้อความนี้ทั้งหมด", code); }
+};
 async function prices() {
   const now = Date.now() / 1000, jobs = {};
   tried = now;

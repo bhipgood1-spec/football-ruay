@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import {readFileSync} from "node:fs";
 const page = readFileSync(new URL("ou.html", import.meta.url), "utf8");
-const {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance, offered} = new Function("learned", page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance, offered}")({b: {T1: .02}, w: [0, 0, .05]});
+const {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance, offered, readSite, sameTeam, choose} = new Function("learned", page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance, offered, readSite, sameTeam, choose}")({b: {T1: .02}, w: [0, 0, .05]});
 const ids = {A: "1", B: "2"};
 const event = (h, a, name, state) => [{status: {displayClock: "60'", type: {name, state}}, competitions: [{competitors: [
   {homeAway: "away", score: String(a), team: {id: "2"}}, {homeAway: "home", score: String(h), team: {id: "1"}}]}]}];
@@ -39,4 +39,15 @@ for (const bad of ["0", "1.9", "abc", "0.8x", "-"]) assert.equal(waterValue(2.6,
 const lines251 = [2, 2.25, 2.5, 2.75].map(line => ({line, over: overChance(2.51, line, [])}));
 assert.deepEqual(offered("E2", lines251).map(c => c.line), [2.25, 2.5]);  // เว็บไม่มีเส้น 2 ในลีกวัน
 assert.deepEqual(offered("E0", lines251).map(c => c.line), [2, 2.25, 2.5]);
+// น้ำจากเว็บ: รูปแบบแถวเดียวกับที่ปุ่ม grab คัดลอก
+for (const [s, full] of [["Sheffield Weds", "Sheffield Wednesday"], ["Wolves", "Wolverhampton Wanderers"], ["Nott'm Forest", "Nottingham Forest"], ["M'gladbach", "Borussia Mönchengladbach"], ["Milton Keynes Dons", "Milton Keynes Dons"], ["Stevenage", "Stevenage FC"]]) assert(sameTeam(s, full), s);
+for (const [s, full] of [["Sheffield United", "Sheffield Wednesday"], ["Bristol City", "Bristol Rovers"], ["Man City", "Manchester United"]]) assert(!sameTeam(s, full), s);
+const brom = {league: "E2", home: "Bromley", away: "Stevenage", ts: at(1, 22).ts, lines: lines251}, oxf = {...brom, home: "Leyton Orient", away: "Oxford"};
+const copied = ["01/01~22:00|Bromley~Stevenage FC~Draw|0-0.5 0.83~0.98~2-2.5 0.79~u -0.98~2.94", "||0 -0.78~0.59~2.5 -0.94~u 0.75", "02/01~22:00|Leyton Orient~Oxford United~Draw|0 1.00~0.82~2.5 0.73~u -0.92",
+  "01/01~22:00|Bromley~Stevenage FC~Draw|9.5 0.90~u 0.90", "||0 0.9~0.9~3 0.80~u 0.99"].join("#");
+assert.deepEqual(readSite(copied, [brom, oxf], at(1, 20).ts), [[brom, [[2.25, "0.79", "-0.98"], [2.5, "-0.94", "0.75"]]]]);  // วันไม่ตรงและแถวซ้ำไม่นับ
+assert.deepEqual(readSite(copied, [brom], at(1, 23).ts), []);  // เตะแล้วห้ามเปลี่ยน
+assert.deepEqual(readSite("อะไรก็ได้", [brom], 0), []);
+const only = {league: "E1", lines: lines251, site: [2.5, 2.75]}; choose(only);  // Millwall: เว็บไม่มี 2-2.5
+assert.equal(only.line, 2.75);
 console.log("OK");

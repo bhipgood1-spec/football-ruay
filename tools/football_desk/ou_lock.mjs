@@ -5,7 +5,7 @@
 //   node ou_lock.mjs check    ตรวจตัวเอง
 import assert from "node:assert";
 import { createCipheriv, createDecipheriv, generateKeyPairSync, pbkdf2Sync, privateDecrypt, publicEncrypt, randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { deflateSync, inflateSync } from "node:zlib";
 
 const here = new URL("./", import.meta.url), root = new URL("../../", here), out = new URL("work/football/ou/", root), site = new URL("site/", root);
@@ -48,7 +48,7 @@ if (action === "check") {
 if (action === "send") {
   const text = readFileSync(process.argv[3], "utf8").replace(/\r?\n/g, "").trim();
   assert(/\d\d:\d\d\|.+~.+\|/.test(text), "ไม่ใช่ข้อมูลน้ำจากเว็บ");
-  writeFileSync(sent, sealFor(readFileSync(pub, "utf8"), JSON.stringify({ at: Math.floor(Date.now() / 1000), text })));
+  writeFileSync(sent, sealFor(readFileSync(pub, "utf8"), JSON.stringify({ at: Math.floor(statSync(process.argv[3]).mtimeMs / 1000), text })));
   console.log("เข้ารหัสแล้ว " + text.split("#").length + " แถว");
   process.exit();
 }

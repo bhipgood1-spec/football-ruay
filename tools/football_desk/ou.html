@@ -277,6 +277,7 @@ function readSite(text, list, now) {  // แถวจาก grab() -> [[คู�
   let cur;
   for (const row of text.split("#")) {
     const [time = "", names = "", odds = ""] = row.split("|"), [home, away = ""] = names.split("~");
+    if (/^\S+ -?[01]\.\d\d~u /.test(names)) continue;  // ตารางย่อยที่ซ้อนในแถวเดียวกัน
     if (time || names) {  // แถวที่ไม่มีเวลาและชื่อคือเส้นเพิ่มของคู่ก่อนหน้า
       cur = list.find(x => {
         const [d, t] = new Date(x.ts * 1000).toLocaleString("en-GB", {timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).split(", ");
@@ -314,10 +315,14 @@ function useSite(x) {
   x.site = s.rows.map(r => r[0]);
   choose(x);
 }
+// น้ำที่คอมส่งมากับเว็บ ใช้เมื่อใหม่กว่าที่วางเองในเครื่องนี้
+if (D.site) for (const [x, rows] of readSite(D.site.text, D.live, D.site.at)) if (!(site[id(x)]?.at >= D.site.at)) site[id(x)] = {at: D.site.at, rows};
+const keepSite = () => { try { localStorage.ouSite = JSON.stringify(site); } catch { /* ที่เก็บเต็มหรือถูกปิด น้ำอยู่จนกว่าจะปิดหน้า */ } };
+if (D.site) keepSite();
 D.live.forEach(useSite);
 function siteNote() {
   const now = Date.now() / 1000, round = nightList(D.live, now).filter(x => x.ts > now), has = round.filter(x => site[id(x)]), none = round.filter(x => !site[id(x)]);
-  if (has.length) $("pasted").innerHTML = `<b>มีน้ำจากเว็บ ${has.length} จาก ${round.length} คู่</b> วางล่าสุด ${clock(Math.max(...has.map(x => site[id(x)].at)))} น. แอปเลือกเฉพาะเส้นที่เว็บมีจริง${none.length ? `<br>ไม่เจอ: ${none.map(x => esc(`${x.home} – ${x.away}`)).join(", ")}` : ""}`;
+  if (has.length) $("pasted").innerHTML = `<b>มีน้ำจากเว็บ ${has.length} จาก ${round.length} คู่</b> น้ำเมื่อ ${when(Math.max(...has.map(x => site[id(x)].at)), {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})} น. แอปเลือกเฉพาะเส้นที่เว็บมีจริง${none.length ? `<br>ไม่เจอ: ${none.map(x => esc(`${x.home} – ${x.away}`)).join(", ")}` : ""}`;
 }
 siteNote();
 $("paste").onclick = async () => {
@@ -327,8 +332,7 @@ $("paste").onclick = async () => {
   const now = Date.now() / 1000, rows = readSite(text, D.live, now);
   if (!rows.length) { $("pasted").innerHTML = '<span class="no">ไม่เจอคู่ที่ตรงกับแอป ใช้ของเดิมต่อ เช็กว่ากดปุ่ม “ดึงน้ำ” ในหน้าราคาบอลแล้ว และหน้านั้นเป็นภาษาอังกฤษ (ENGLISH)</span>'; return; }
   for (const [x, r] of rows) { site[id(x)] = {at: now, rows: r}; useSite(x); }
-  try { localStorage.ouSite = JSON.stringify(site); } catch { /* ที่เก็บเต็มหรือถูกปิด น้ำอยู่จนกว่าจะปิดหน้า */ }
-  siteNote(); games();
+  keepSite(); siteNote(); games();
 };
 // ปุ่ม “ดึงน้ำ”: ทำงานในหน้าเว็บราคา ไม่ใช่ในแอป จึงใช้ตัวแปรของแอปไม่ได้ และห้ามมีคอมเมนต์ข้างใน
 function grab() {

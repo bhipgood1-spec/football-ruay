@@ -43,7 +43,7 @@ assert.deepEqual(offered("E0", lines251).map(c => c.line), [2, 2.25, 2.5]);
 for (const [s, full] of [["Sheffield Weds", "Sheffield Wednesday"], ["Wolves", "Wolverhampton Wanderers"], ["Nott'm Forest", "Nottingham Forest"], ["M'gladbach", "Borussia Mönchengladbach"], ["Milton Keynes Dons", "Milton Keynes Dons"], ["Stevenage", "Stevenage FC"]]) assert(sameTeam(s, full), s);
 for (const [s, full] of [["Sheffield United", "Sheffield Wednesday"], ["Bristol City", "Bristol Rovers"], ["Man City", "Manchester United"]]) assert(!sameTeam(s, full), s);
 const brom = {league: "E2", home: "Bromley", away: "Stevenage", ts: at(1, 22).ts, lines: lines251}, oxf = {...brom, home: "Leyton Orient", away: "Oxford"};
-const copied = ["01/01~22:00|Bromley~Stevenage FC~Draw|0-0.5 0.83~0.98~2-2.5 0.79~u -0.98~2.94", "||0 -0.78~0.59~2.5 -0.94~u 0.75", "02/01~22:00|Leyton Orient~Oxford United~Draw|0 1.00~0.82~2.5 0.73~u -0.92",
+const copied = ["01/01~22:00|Bromley~Stevenage FC~Draw|0-0.5 0.83~0.98~2-2.5 0.79~u -0.98~2.94", "0-0.5 0.83~0.98|2-2.5 0.79~u -0.98|2.94", "||0 -0.78~0.59~2.5 -0.94~u 0.75", "0 0.61~-0.80|3 0.70~u -0.85", "02/01~22:00|Leyton Orient~Oxford United~Draw|0 1.00~0.82~2.5 0.73~u -0.92",
   "01/01~22:00|Bromley~Stevenage FC~Draw|9.5 0.90~u 0.90", "||0 0.9~0.9~3 0.80~u 0.99"].join("#");
 assert.deepEqual(readSite(copied, [brom, oxf], at(1, 20).ts), [[brom, [[2.25, "0.79", "-0.98"], [2.5, "-0.94", "0.75"]]]]);  // วันไม่ตรงและแถวซ้ำไม่นับ
 assert.deepEqual(readSite(copied, [brom], at(1, 23).ts), []);  // เตะแล้วห้ามเปลี่ยน

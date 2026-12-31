@@ -418,7 +418,7 @@ def build():
     live.update(fresh)  # คู่ที่ยังไม่เตะอัปเดตได้ คู่ที่เตะแล้วไม่ถูกแตะ
     settle_live(live, m)
     save_json(str(path), live)
-    data = {"made": now.strftime("%d/%m/%Y %H:%M"), "warnings": warnings, "skipped": skipped, "leagues": LEAGUES, "espn": ESPN, "test": test,
+    data = {"made": now.strftime("%d/%m/%Y %H:%M"), "warnings": warnings, "skipped": skipped, "leagues": LEAGUES, "espn": ESPN, "test": test, "site": load_json(str(OUT / "site.json")),
             "live": sorted(live.values(), key=lambda x: x["ts"])}
     page = (Path(__file__).parent / "ou.html").read_text(encoding="utf-8")
     tmp = OUT / "index.tmp"  # มือถืออาจกำลังเปิดหน้านี้อยู่ จึงเขียนเสร็จก่อนแล้วค่อยสลับ

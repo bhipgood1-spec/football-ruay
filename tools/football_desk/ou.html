@@ -23,6 +23,7 @@ button{font:inherit;color:var(--soft);background:none;border:0;border-bottom:3px
 button[aria-selected=true]{color:var(--ink);font-weight:700;border-color:var(--ink)}
 :focus-visible{outline:2px solid var(--under);outline-offset:2px}
 label{display:flex;gap:8px;align-items:center;justify-content:flex-end;font-size:14px;color:var(--soft)}
+input{font:inherit;width:62px;color:var(--ink);background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:5px 6px;text-align:right}
 select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 details,.box{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:8px 0}
 .box{padding:14px 16px;overflow-x:auto}
@@ -82,12 +83,21 @@ const bucket = c => T.buckets.find(b => c < b.hi) || T.buckets.at(-1);
 const mark = hit => hit ? '<span class="yes">✓ ถูก</span>' : '<span class="no">✗ ผิด</span>';
 const result = x => { const [h, a] = x.score.split("-"); return lineResult(+h + +a, line(x), lp(x) >= .5); };
 const lineMark = x => ({"1": mark(true), "0.5": '<span class="yes">✓ ได้ครึ่ง</span>', "0": "คืนทุน", "-0.5": '<span class="no">✗ เสียครึ่ง</span>', "-1": mark(false)})[result(x)];
+const waters = {};  // น้ำที่ผู้ใช้ใส่เอง อยู่จนกว่าจะปิดหน้า
+function verdict(x) {  // เทียบทุกตัวเลือกที่ใส่น้ำแล้ว ผลต่อเงินที่เสี่ยง 1 บาท
+  const typed = x.lines.flatMap(l => [true, false].map(over => ({l: l.line, over, text: waters[`${id(x)}|${l.line}|${over}`]}))).filter(o => o.text);
+  if (!typed.length) return "ใส่น้ำที่เห็นในเว็บลงในช่องขวาสุด แอปจะบอกว่าตัวเลือกไหนดีที่สุด (น้ำแดงใส่ลบ เช่น -0.89)";
+  const done = typed.map(o => ({...o, v: waterValue(x.mu, o.l, o.over, o.text)})), ok = done.filter(o => o.v !== null).sort((a, b) => b.v - a.v);
+  const name = o => `${o.over ? "สูง" : "ต่ำ"} ${lineName(o.l)}`, bad = ok.length < done.length ? '<br><span class="no">บางช่องอ่านไม่ได้ ใส่เลขระหว่าง 0.01 ถึง 1 หรือติดลบ</span>' : "";
+  if (!ok.length) return bad.slice(4);
+  return `<b>ดีที่สุดจากที่ใส่: ${name(ok[0])}</b><br>${ok.map(o => `${name(o)} น้ำ ${esc(o.text)}: <span class="${o.v > 0 ? "yes" : "no"}">${o.v > 0 ? "ได้เปรียบ" : "เสียเปรียบ"} ${pc(Math.abs(o.v), 1)}</span>`).join("<br>")}${ok[0].v > 0 ? "<br>เช็กก่อน: ถ้าได้เปรียบเกิน 3% มักเป็นเพราะราคาในแอปเก่ากว่าเว็บ เปิดแอปใหม่แล้วดูอีกครั้ง" : "<br>ทุกตัวเลือกที่ใส่เสียเปรียบ ข้ามคู่นี้ดีกว่า"}${bad}`;
+}
 function odds3(x) {  // เส้นหลักกับอีกเส้นบนล่าง แต่ละเส้นมีผลก้ำกึ่งได้แบบเดียว
   const main = x.main ?? line(x), mid = {"0.5": "ได้ครึ่ง", "0": "คืนทุน", "-0.5": "เสียครึ่ง"};
   return x.lines.filter(l => Math.abs(l.line - main) <= .25).flatMap(l => [true, false].map(over => {
     const c = over ? l.over : 1 - l.over, d = spread(x.mu, l.line, over), pick = l.line === line(x) && over === (lp(x) >= .5), b = s => pick ? `<b>${s}</b>` : s;
     const half = Object.keys(mid).find(r => d[r]);
-    return [`${pick ? "★ " : ""}${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}`, pc(d[1]), half ? `${mid[half]} ${pc(d[half])}` : "–", pc(d[-1]), water(c)].map(b);
+    return [`${pick ? "★ " : ""}${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}`, pc(d[1]), half ? `${mid[half]} ${pc(d[half])}` : "–", pc(d[-1]), water(c)].map(b).concat(`<input data-w="${esc(id(x))}|${l.line}|${over}" value="${esc(waters[`${id(x)}|${l.line}|${over}`] || "")}" autocomplete="off" aria-label="น้ำในเว็บ ${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}">`);
   }));
 }
 function byDay(list, key, sum, head, row, open) {  // open = วันที่ผู้ใช้เปิดค้างไว้ ครั้งแรกเปิดวันล่าสุด
@@ -106,8 +116,9 @@ function game(x) {
   const c = conf(x), b = bucket(c), odds = x.p >= .5 ? x.o : x.u, m = lp(x), avg = a => (a.reduce((s, v) => s + v, 0) / a.length).toFixed(1);
   return `<details data-k="${esc(id(x))}"><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])}<br>${goalsText(line(x), lp(x) >= .5)}</span></span>
 <span class="side"><span class="pick"><span>${says(x)}</span><b>${pc(lineConf(x))}</b></span><span class="bar" role="img" aria-label="เส้น ${lineName(line(x))} สูง ${pc(m)} ต่ำ ${pc(1 - m)}"><i class="o" style="width:${100 * m}%"></i><i class="u" style="width:${100 - 100 * m}%"></i></span></span></summary>
-<div class="more">${table(["เส้น", "ได้เต็ม", "ก้ำกึ่ง", "เสียเต็ม", "น้ำที่คุ้ม"], odds3(x))}
-<p class="soft">★ = โอกาสมากสุดใน 3 เส้น · เทียบน้ำในเว็บกับช่องสุดท้าย น้ำดำต้องมากกว่า เช่น 0.79 ดีกว่า 0.75 น้ำแดงตัวเลขต้องน้อยกว่า เช่น -0.89 ดีกว่า -0.95 และน้ำแดงดีกว่าน้ำดำเสมอ · ถ้าเว็บใช้เส้นอื่น แปลว่าราคาขยับหลังแอปอัปเดต</p>
+<div class="more">${table(["เส้น", "ได้เต็ม", "ก้ำกึ่ง", "เสียเต็ม", "น้ำที่คุ้ม", "น้ำในเว็บ"], odds3(x))}
+<p class="verdict" aria-live="polite">${verdict(x)}</p>
+<p class="soft">★ = โอกาสมากสุดใน 3 เส้น ไม่ได้แปลว่าน้ำดีที่สุด · เทียบน้ำในเว็บกับช่องน้ำที่คุ้ม น้ำดำต้องมากกว่า เช่น 0.79 ดีกว่า 0.75 น้ำแดงตัวเลขต้องน้อยกว่า เช่น -0.89 ดีกว่า -0.95 และน้ำแดงดีกว่าน้ำดำเสมอ · ถ้าเว็บใช้เส้นอื่น แปลว่าราคาขยับหลังแอปอัปเดต</p>
 <p>ที่เส้น 2.5 คู่ที่แอปให้โอกาส ${range(b)} ในอดีตถูกจริง <b>${pc(b.hit, 1)}</b> จาก ${b.n.toLocaleString()} คู่</p>
 ${x.price ? `<p>คิดจากราคาตลาดเวลา ${clock(x.made)} (DraftKings ผ่าน ESPN) เส้น ${lineName(x.price[0])} น้ำสูง ${water(1 / x.price[1])} ต่ำ ${water(1 / x.price[2])}</p>` : `<p>ยังไม่มีราคาล่าสุด ใช้ราคาเฉลี่ยของ football-data ซึ่งอาจเก่ากว่าเว็บ</p>
 <p>ราคาเฉลี่ยเส้น 2.5 สูง ${x.o.toFixed(2)} ต่ำ ${x.u.toFixed(2)} · ฝั่ง${side(x.p)}ต้องได้ราคาเกิน <b>${(1 / c).toFixed(2)}</b> ถึงจะคุ้มตามโอกาสนี้ ตอนนี้ได้ ${odds.toFixed(2)} (${signed(c * odds - 1)})</p>`}
@@ -142,6 +153,12 @@ function drawGames() {
   $("games").innerHTML = html + skip;
 }
 $("sort").onchange = games;
+$("games").oninput = e => {
+  const key = e.target.dataset.w;
+  if (!key) return;
+  waters[key] = e.target.value.trim();
+  e.target.closest(".more").querySelector(".verdict").innerHTML = verdict(D.live.find(x => key.startsWith(id(x) + "|")));
+};
 
 const names = {market: "ราคาตลาดตัดค่าน้ำ (แอปใช้ตัวนี้)", blend: "ผสมตลาดกับโมเดล", model: "โมเดลสถิติอย่างเดียว"};
 $("p1").innerHTML = `<p>สอบกับผลจริง ${T.from} ถึง ${T.to} ใน ${Object.keys(D.leagues).length} ลีก ทุกคู่ใช้ข้อมูลก่อนเตะเท่านั้น</p>
@@ -198,6 +215,12 @@ function spread(mu, l, over, w = learned.w) {  // โอกาสของแต
 function overChance(mu, l, w) {
   const d = spread(mu, l, true, w), win = (d[1] || 0) + (d[.5] || 0) / 2, lose = (d[-1] || 0) + (d[-.5] || 0) / 2;
   return win / (win + lose);
+}
+function waterValue(mu, l, over, text) {  // กำไรคาดหวังต่อเงินที่เสี่ยง 1 หน่วยที่น้ำมาเลย์นี้ อ่านไม่ได้ = null
+  const v = parseFloat(text.replace(",", ".")), size = Math.abs(v);
+  if (!/^[-+]?\d*[.,]?\d+$/.test(text) || !(size > 0 && size <= 1)) return null;
+  const gain = v > 0 ? v : 1 / size, d = spread(mu, l, over);
+  return Object.entries(d).reduce((s, [r, p]) => s + p * (r > 0 ? r * gain : +r), 0);
 }
 function readPrice(e) {
   const t = e.competitions[0].odds?.[0]?.total, o = t?.over?.close, u = t?.under?.close;

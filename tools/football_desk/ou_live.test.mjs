@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import {readFileSync} from "node:fs";
 const page = readFileSync(new URL("ou.html", import.meta.url), "utf8");
-const {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText} = new Function("learned", page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText}")({b: {T1: .02}, w: [0, 0, .05]});
+const {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance} = new Function("learned", page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance}")({b: {T1: .02}, w: [0, 0, .05]});
 const ids = {A: "1", B: "2"};
 const event = (h, a, name, state) => [{status: {displayClock: "60'", type: {name, state}}, competitions: [{competitors: [
   {homeAway: "away", score: String(a), team: {id: "2"}}, {homeAway: "home", score: String(h), team: {id: "1"}}]}]}];
@@ -30,4 +30,10 @@ assert.equal(goalsText(2, true), "3+ ลูกได้ · 2 ลูกคืน�
 assert.equal(goalsText(2.25, true), "3+ ลูกได้ · 2 ลูกเสียครึ่ง · 0-1 ลูกเสีย");
 assert.equal(goalsText(3.25, false), "0-2 ลูกได้ · 3 ลูกได้ครึ่ง · 4+ ลูกเสีย");
 assert.equal(goalsText(2.5, false), "0-2 ลูกได้ · 3+ ลูกเสีย");
+for (const l of [2, 2.25, 2.5]) {  // น้ำที่คุ้มต้องได้ผลคาดหวังศูนย์ ทั้งน้ำดำและน้ำแดง
+  const c = overChance(2.6, l, [0, 0, .05]);
+  assert(Math.abs(waterValue(2.6, l, c >= .5, String(1 / Math.max(c, 1 - c) - 1))) < 1e-9 && Math.abs(waterValue(2.6, l, c < .5, String(-(1 / Math.max(c, 1 - c) - 1)))) < 1e-9);
+}
+assert(waterValue(2.6, 2, true, "0.9") > waterValue(2.6, 2, true, "0,8"));
+for (const bad of ["0", "1.9", "abc", "0.8x", "-"]) assert.equal(waterValue(2.6, 2, true, bad), null);
 console.log("OK");

@@ -104,7 +104,7 @@ $("warn").innerHTML = D.warnings.map(w => `<p class="no">${esc(w)}</p>`).join(""
 
 function game(x) {
   const c = conf(x), b = bucket(c), odds = x.p >= .5 ? x.o : x.u, m = lp(x), avg = a => (a.reduce((s, v) => s + v, 0) / a.length).toFixed(1);
-  return `<details data-k="${esc(id(x))}"><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])} · เส้น 2.5: ${side(x.p)} ${pc(c)}</span></span>
+  return `<details data-k="${esc(id(x))}"><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])}<br>${goalsText(line(x), lp(x) >= .5)}</span></span>
 <span class="side"><span class="pick"><span>${says(x)}</span><b>${pc(lineConf(x))}</b></span><span class="bar" role="img" aria-label="เส้น ${lineName(line(x))} สูง ${pc(m)} ต่ำ ${pc(1 - m)}"><i class="o" style="width:${100 * m}%"></i><i class="u" style="width:${100 - 100 * m}%"></i></span></span></summary>
 <div class="more">${table(["เส้น", "ได้เต็ม", "ก้ำกึ่ง", "เสียเต็ม", "น้ำที่คุ้ม"], odds3(x))}
 <p class="soft">★ = โอกาสมากสุดใน 3 เส้น · เทียบน้ำในเว็บกับช่องสุดท้าย น้ำดำต้องมากกว่า เช่น 0.79 ดีกว่า 0.75 น้ำแดงตัวเลขต้องน้อยกว่า เช่น -0.89 ดีกว่า -0.95 และน้ำแดงดีกว่าน้ำดำเสมอ · ถ้าเว็บใช้เส้นอื่น แปลว่าราคาขยับหลังแอปอัปเดต</p>
@@ -178,6 +178,14 @@ function readScore(x, events, ids) {
 function lineResult(goals, line, over) {
   const half = line * 4 % 2 ? .25 : 0, r = (Math.sign(goals - line + half) + Math.sign(goals - line - half)) / 2;
   return over || !r ? r : -r;
+}
+function goalsText(l, over) {  // จบกี่ลูกแล้วได้ คืนทุน หรือเสีย
+  const g = {};
+  for (let k = 0; k < 10; k++) (g[lineResult(k, l, over)] ??= []).push(k);
+  return [[1, "ได้"], [.5, "ได้ครึ่ง"], [0, "คืนทุน"], [-.5, "เสียครึ่ง"], [-1, "เสีย"]].filter(([r]) => g[r]).map(([r, name]) => {
+    const a = g[r][0], b = g[r].at(-1);
+    return `${b === 9 ? `${a}+` : a === b ? a : `${a}-${b}`} ลูก${name}`;
+  }).join(" · ");
 }
 // คิดจากราคา: สูตรเดียวกับ pmf, table_of, safest, espn_total ใน ou.py แก้ต้องแก้คู่กัน
 function spread(mu, l, over, w = learned.w) {  // โอกาสของแต่ละผล (คีย์จาก lineResult)

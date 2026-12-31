@@ -82,11 +82,6 @@ const bucket = c => T.buckets.find(b => c < b.hi) || T.buckets.at(-1);
 const mark = hit => hit ? '<span class="yes">✓ ถูก</span>' : '<span class="no">✗ ผิด</span>';
 const result = x => { const [h, a] = x.score.split("-"); return lineResult(+h + +a, line(x), lp(x) >= .5); };
 const lineMark = x => ({"1": mark(true), "0.5": '<span class="yes">✓ ได้ครึ่ง</span>', "0": "คืนทุน", "-0.5": '<span class="no">✗ เสียครึ่ง</span>', "-1": mark(false)})[result(x)];
-function spread(mu, l, over) {  // โอกาสของแต่ละผล (คีย์จาก lineResult)
-  const d = {};
-  for (let k = 0, p = Math.exp(-mu); k < 40; p *= mu / ++k) { const r = lineResult(k, l, over); d[r] = (d[r] || 0) + p; }
-  return d;
-}
 function odds3(x) {  // เส้นหลักกับอีกเส้นบนล่าง แต่ละเส้นมีผลก้ำกึ่งได้แบบเดียว
   const main = x.main ?? line(x), mid = {"0.5": "ได้ครึ่ง", "0": "คืนทุน", "-0.5": "เสียครึ่ง"};
   return x.lines.filter(l => Math.abs(l.line - main) <= .25).flatMap(l => [true, false].map(over => {
@@ -104,12 +99,12 @@ const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th scope="col
 const range = b => b.hi === 1 ? "70% ขึ้นไป" : `${pc(b.lo)} ถึง ${pc(b.hi)}`;
 
 $("made").textContent = `อัปเดต ${D.made} น. เวลาไทย${location.protocol === "file:" ? " ปิดแล้วเปิดแอปใหม่เพื่อดึงข้อมูลล่าสุด" : ""}`;
-$("truth").innerHTML = `<b>ทดสอบย้อนหลังที่เส้น 2.5 ${T.all.n.toLocaleString()} คู่ ทายถูก ${pc(T.all.hit, 1)}</b><br>ถ้าวางเงินเท่ากันทุกคู่ตามฝั่งที่แอปบอก ผลคือ ${signed(T.all.roi)} ของเงินที่วาง เพราะค่าน้ำกินส่วนต่าง<br><b>เส้นที่แอปเลือกให้แต่ละคู่:</b> สอบย้อนหลัง 11,214 คู่ แอปคาดไว้ 58.5% ถูกจริง 58.6% (ไม่นับคืนทุน ผลครึ่งนับครึ่ง) แต่จะคุ้มเมื่อเว็บให้น้ำดีกว่าช่อง “น้ำที่คุ้ม” เท่านั้น`;
+$("truth").innerHTML = `<b>ทดสอบย้อนหลังที่เส้น 2.5 ${T.all.n.toLocaleString()} คู่ ทายถูก ${pc(T.all.hit, 1)}</b><br>ถ้าวางเงินเท่ากันทุกคู่ตามฝั่งที่แอปบอก ผลคือ ${signed(T.all.roi)} ของเงินที่วาง เพราะค่าน้ำกินส่วนต่าง<br><b>เส้นที่แอปเลือกให้แต่ละคู่:</b> สอบย้อนหลัง ${T.learn.n.toLocaleString()} คู่ แอปคาดไว้ ${pc(T.learn.said, 1)} ถูกจริง ${pc(T.learn.hit, 1)} (ไม่นับคืนทุน ผลครึ่งนับครึ่ง) แต่จะคุ้มเมื่อเว็บให้น้ำดีกว่าช่อง “น้ำที่คุ้ม” เท่านั้น`;
 $("warn").innerHTML = D.warnings.map(w => `<p class="no">${esc(w)}</p>`).join("");
 
 function game(x) {
   const c = conf(x), b = bucket(c), odds = x.p >= .5 ? x.o : x.u, m = lp(x), avg = a => (a.reduce((s, v) => s + v, 0) / a.length).toFixed(1);
-  return `<details><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])} · เส้น 2.5: ${side(x.p)} ${pc(c)}</span></span>
+  return `<details data-k="${esc(id(x))}"><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])} · เส้น 2.5: ${side(x.p)} ${pc(c)}</span></span>
 <span class="side"><span class="pick"><span>${says(x)}</span><b>${pc(lineConf(x))}</b></span><span class="bar" role="img" aria-label="เส้น ${lineName(line(x))} สูง ${pc(m)} ต่ำ ${pc(1 - m)}"><i class="o" style="width:${100 * m}%"></i><i class="u" style="width:${100 - 100 * m}%"></i></span></span></summary>
 <div class="more">${table(["เส้น", "ได้เต็ม", "ก้ำกึ่ง", "เสียเต็ม", "น้ำที่คุ้ม"], odds3(x))}
 <p class="soft">★ = โอกาสมากสุดใน 3 เส้น · เทียบน้ำในเว็บกับช่องสุดท้าย น้ำดำต้องมากกว่า เช่น 0.79 ดีกว่า 0.75 น้ำแดงตัวเลขต้องน้อยกว่า เช่น -0.89 ดีกว่า -0.95 และน้ำแดงดีกว่าน้ำดำเสมอ · ถ้าเว็บใช้เส้นอื่น แปลว่าราคาขยับหลังแอปอัปเดต</p>
@@ -123,13 +118,19 @@ ${x.price ? `<p>คิดจากราคาตลาดเวลา ${clock(x
 
 function sets() {
   const all = nightList(D.live, Date.now() / 1000).sort((a, b) => lineConf(b) - lineConf(a));
-  $("sets").innerHTML = !all.length ? "" : `<h2>คัดจาก ${all.length} คู่ที่วิเคราะห์ได้</h2><p class="soft">รอบ${day(all[0].ts - 43200)} นับเที่ยงถึงเที่ยง · เรียงจากโอกาสมากสุดตามเส้นราคา ชุดเล็กคือหัวแถวของชุดใหญ่</p>` + [8, 5, 3].filter(n => all.length >= n).map(n => {
-    const xs = all.slice(0, n), ds = xs.map(x => spread(x.mu, line(x), lp(x) >= .5)), every = f => pc(ds.reduce((s, d) => s * f(d), 1), 1);
-    return `<details${n === 3 ? " open" : ""}><summary class="day"><b>ชุด ${n} คู่</b><span class="soft">ไม่เสียเลย ${every(d => (d[1] || 0) + (d[.5] || 0) + (d[0] || 0))}</span></summary><div class="more">${table(["คู่", "เลือก", "โอกาส", "น้ำที่คุ้ม"], xs.map(x => [`${esc(x.home)} – ${esc(x.away)}<br><span class="soft">${clock(x.ts)}</span>`, says(x), `<b>${pc(lineConf(x), 1)}</b>`, water(lineConf(x))]))}
+  const plan = [["ชุด 8 คู่", 0, 8], ["ชุด 5 คู่", 0, 5], ["ชุด 3 คู่ ชุดที่ 1", 0, 3], ["ชุด 3 คู่ ชุดที่ 2 (ไม่ซ้ำชุดที่ 1)", 3, 6]];
+  $("sets").innerHTML = !all.length ? "" : `<h2>คัดจาก ${all.length} คู่ที่วิเคราะห์ได้</h2><p class="soft">รอบ${day(all[0].ts - 43200)} นับเที่ยงถึงเที่ยง · เรียงจากโอกาสมากสุดตามเส้นราคา ชุดเล็กคือหัวแถวของชุดใหญ่</p><p class="soft">${priced ? `เช็กราคาล่าสุดเมื่อ ${clock(priced)}` : ""}${priceFailed ? ' <span class="no">ดึงราคาล่าสุดบางคู่ไม่ได้ คู่นั้นใช้ราคารอบก่อน</span>' : ""}</p>` + plan.filter(([, , to]) => all.length >= to).map(([name, from, to]) => {
+    const xs = all.slice(from, to), ds = xs.map(x => spread(x.mu, line(x), lp(x) >= .5)), every = f => pc(ds.reduce((s, d) => s * f(d), 1), 1);
+    return `<details data-k="${name}"${to === 3 ? " open" : ""}><summary class="day"><b>${name}</b><span class="soft">ไม่เสียเลย ${every(d => (d[1] || 0) + (d[.5] || 0) + (d[0] || 0))}</span></summary><div class="more">${table(["คู่", "เลือก", "โอกาส", "น้ำที่คุ้ม"], xs.map(x => [`${esc(x.home)} – ${esc(x.away)}<br><span class="soft">${clock(x.ts)}</span>`, says(x), `<b>${pc(lineConf(x), 1)}</b>`, water(lineConf(x))]))}
 <p class="soft">ได้เต็มทุกคู่ ${every(d => d[1])} · ไม่เสียเลย = ทุกคู่ได้หรือคืนทุน · ยิ่งหลายคู่ยิ่งยาก และยังไม่พบชุดแบบไหนที่พิสูจน์ได้ว่าทำกำไร</p></div></details>`;
   }).join("");
 }
-function games() {
+function games() {  // วาดใหม่แล้วคู่ที่กดเปิดค้างไว้ต้องไม่ปิด
+  const old = [...document.querySelectorAll("#p0 details")], open = new Set(old.filter(d => d.open).map(d => d.dataset.k));
+  drawGames();
+  if (old.length) for (const d of document.querySelectorAll("#p0 details")) d.open = open.has(d.dataset.k);
+}
+function drawGames() {
   sets();
   const by = $("sort").value, now = Date.now() / 1000, list = D.live.filter(x => x.ts > now);
   if (!list.length) { $("games").innerHTML = '<div class="box">ยังไม่มีคู่ที่มีราคาครบ ต้นทางมักลงตารางใหม่วันอังคารและวันศุกร์ ลองเปิดแอปใหม่ภายหลัง</div>'; return; }
@@ -147,6 +148,9 @@ $("p1").innerHTML = `<p>สอบกับผลจริง ${T.from} ถึง
 <h2>แอปบอกโอกาสเท่านี้ ถูกจริงเท่าไร</h2><div class="box">${table(["แอปให้โอกาส", "ถูกจริง", "", "จำนวนคู่", "ผลต่อเงินที่วาง"], T.buckets.map(b => [range(b), `<b>${pc(b.hit, 1)}</b>`,
   `<div class="track" title="แอปบอกเฉลี่ย ${pc(b.said, 1)} ถูกจริง ${pc(b.hit, 1)}"><i style="width:${100 * b.hit}%"></i><s style="left:${100 * b.said}%"></s></div>`, b.n.toLocaleString(), signed(b.roi)]))}
 <p class="soft">แถบ = ถูกจริง · ขีดตั้ง = ที่แอปบอกไว้ ยิ่งตรงกันยิ่งเชื่อตัวเลขได้</p></div>
+<h2>ระบบเรียนรู้เอง</h2><div class="box"><p>ทุก 7 วันแอปเรียนจากผลจริงทั้งหมดใหม่ ล่าสุด ${T.made} น. จาก ${T.learn.trained.toLocaleString()} คู่ แล้วสอบกับ ${T.learn.n.toLocaleString()} คู่ที่ยังไม่เคยเห็น</p>
+<p><b>${T.learn.on ? "ผ่าน: แม่นกว่าราคาตลาดชัดเจน แอปใช้ค่าที่เรียนมาปรับเปอร์เซ็นต์แล้ว" : "ยังไม่ผ่าน: ยังไม่แม่นกว่าราคาตลาดชัดเจน แอปจึงใช้ราคาตลาดต่อไป"}</b></p>
+<p class="soft">ความแม่นที่เพิ่ม ${(1000 * T.learn.gain).toFixed(2)} ต้องเกิน ${(1000 * T.learn.err).toFixed(2)} ถึงจะเปิดใช้เอง (หน่วยคือคะแนนความแม่นต่อ 1,000 คู่)</p></div>
 <h2>วิธีไหนแม่นที่สุด</h2><div class="box">${table(["วิธี", "ทายถูก", "ค่าคลาดเคลื่อน (ต่ำดีกว่า)"], Object.keys(names).map(k => [names[k], pc(T.accuracy[k], 1), T.loss[k].toFixed(4)]))}
 <p class="soft">ผสมกับตลาดต่างกันน้อยจนแยกจากความบังเอิญไม่ได้ จึงเลือกวิธีที่ง่ายกว่า โดยเลือกหลังเห็นผลสอบนี้</p></div>
 <h2>ถ้าวางเงินจริงจะเป็นอย่างไร</h2><div class="box">${table(["วิธีเลือก", "คู่", "ถูก", "ผลต่อเงินที่วาง"], [["ทุกคู่ตามฝั่งที่แอปบอก", T.all], ["เฉพาะคู่ที่โมเดลเห็นว่าคุ้มกว่าราคาตลาด", T.against],
@@ -156,11 +160,13 @@ $("p1").innerHTML = `<p>สอบกับผลจริง ${T.from} ถึง
 <p class="soft">แต่ละลีกมีคู่น้อย ค่า ± กว้าง ลีกที่ดูเป็นบวกยังแยกจากความบังเอิญไม่ได้</p></div>
 <h2>60 คู่ล่าสุดในชุดทดสอบ (เส้น 2.5)</h2>${byDay(T.recent, r => r.date, xs => `ถูก ${xs.filter(r => r.hit).length} จาก ${xs.length}`, ["คู่", "แอปบอก", "สกอร์", "ผล"], r => [`${esc(r.home)} – ${esc(r.away)}`, `${side(r.p)} ${pc(Math.max(r.p, 1 - r.p))}`, r.score, mark(r.hit)])}`;
 
+const id = x => `${x.league}|${x.home}|${x.away}|${x.ts}`, learned = T.learn;
 // <live> สกอร์สดจาก ESPN: เรียกจากเครื่องที่เปิดแอปโดยตรง ไม่ใช้ key และไม่ต้องรอรอบอัปเดตของเว็บ
 const usDay = ts => new Date(ts * 1000).toLocaleDateString("sv", {timeZone: "America/New_York"}).replaceAll("-", "");  // ESPN แบ่งวันตามเวลานิวยอร์ก
+const teams = e => Object.fromEntries(e.competitions[0].competitors.map(c => [c.homeAway, c]));
+const findEvent = (x, events, ids) => events.find(e => { const t = teams(e); return t.home.team.id === ids[x.home] && t.away.team.id === ids[x.away]; });
 function readScore(x, events, ids) {
-  const teams = e => Object.fromEntries(e.competitions[0].competitors.map(c => [c.homeAway, c]));
-  const e = events.find(e => { const t = teams(e); return t.home.team.id === ids[x.home] && t.away.team.id === ids[x.away]; });
+  const e = findEvent(x, events, ids);
   if (!e) return;
   const t = teams(e), s = e.status.type, h = +t.home.score, a = +t.away.score;
   if (s.name === "STATUS_FULL_TIME") { x.score = `${h}-${a}`; x.hit = (h + a > 2) === (x.p >= .5); }
@@ -173,6 +179,34 @@ function lineResult(goals, line, over) {
   const half = line * 4 % 2 ? .25 : 0, r = (Math.sign(goals - line + half) + Math.sign(goals - line - half)) / 2;
   return over || !r ? r : -r;
 }
+// คิดจากราคา: สูตรเดียวกับ pmf, table_of, safest, espn_total ใน ou.py แก้ต้องแก้คู่กัน
+function spread(mu, l, over, w = learned.w) {  // โอกาสของแต่ละผล (คีย์จาก lineResult)
+  const d = {}, ps = [];
+  for (let k = 0, p = 1; k < 16; p *= mu / ++k) ps.push(p * Math.exp(w[k] || 0));
+  const all = ps.reduce((s, p) => s + p, 0);
+  ps.forEach((p, k) => { const r = lineResult(k, l, over); d[r] = (d[r] || 0) + p / all; });
+  return d;
+}
+function overChance(mu, l, w) {
+  const d = spread(mu, l, true, w), win = (d[1] || 0) + (d[.5] || 0) / 2, lose = (d[-1] || 0) + (d[-.5] || 0) / 2;
+  return win / (win + lose);
+}
+function readPrice(e) {
+  const t = e.competitions[0].odds?.[0]?.total, o = t?.over?.close, u = t?.under?.close;
+  const decimal = a => { const v = a === "EVEN" ? 100 : +a; return 1 + (v > 0 ? v / 100 : 100 / -v); };
+  if (!o?.line || !u?.line || o.line.slice(1) !== u.line.slice(1)) return null;
+  const price = [+o.line.slice(1), decimal(o.odds), decimal(u.odds)];
+  return price.every(Number.isFinite) && price[1] > 1 && price[2] > 1 ? price : null;
+}
+function reprice(x, price, made) {
+  const [l, o, u] = price, want = u / (o + u);
+  let lo = .05, hi = 12;
+  for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; overChance(mid, l, []) < want ? lo = mid : hi = mid; }
+  const mu = lo * Math.exp(learned.b[x.league] || 0), lines = Array.from({length: 13}, (_, i) => 1.5 + i / 4).map(line => ({line, over: overChance(mu, line, learned.w)}));
+  const far = c => Math.abs(c.over - .5), main = lines.reduce((a, b) => far(b) < far(a) ? b : a).line;
+  const pick = lines.filter(c => Math.abs(c.line - main) <= .25).reduce((a, b) => far(b) > far(a) ? b : a);
+  Object.assign(x, {price, made, mu, lines, main, line: pick.line, lp: pick.over, p: lines[4].over});
+}
 // ทุกคู่ในรอบเดียวกับคู่ถัดไป (เที่ยงถึงเที่ยงเวลาไทย) รวมคู่ที่เตะแล้ว ชุดจะได้ไม่เปลี่ยนเพราะบางคู่เริ่มเตะ
 function nightList(list, now) {
   const night = x => Math.floor((x.ts - 5 * 3600) / 86400), next = list.filter(x => x.ts > now).sort((a, b) => a.ts - b.ts)[0];
@@ -180,6 +214,32 @@ function nightList(list, now) {
 }
 // </live>
 const waiting = () => { const now = Date.now() / 1000; return D.live.filter(x => !x.score && !x.off && x.ts <= now && x.ts > now - 7 * 86400 && D.espn[x.league]); };
+// ราคาล่าสุด: มือถือดึงเองตอนเปิดแอป เพราะเว็บอัปเดตห่างกันได้หลายชั่วโมง · ราคาที่เห็นก่อนเตะเก็บในเครื่อง บันทึกผลจะได้ตรงกับที่เห็น
+let priced = 0, tried = 0, priceFailed = false, saved = {};
+try { saved = JSON.parse(localStorage.ouPrices || "{}"); } catch { /* ไม่มีที่เก็บหรือเสีย = ใช้ราคาจากเว็บ */ }
+for (const x of D.live) {
+  const s = saved[id(x)];
+  if (s && s.made > x.made) { reprice(x, s.price, s.made); if (x.score) { const [h, a] = x.score.split("-"); x.hit = (+h + +a > 2) === (x.p >= .5); } }
+}
+async function prices() {
+  const now = Date.now() / 1000, jobs = {};
+  tried = now;
+  for (const x of nightList(D.live, now)) if (x.ts > now && D.espn[x.league]) (jobs[`${D.espn[x.league].slug}/scoreboard?dates=${usDay(x.ts)}`] ??= []).push(x);
+  if (!Object.keys(jobs).length) return;
+  const results = await Promise.allSettled(Object.entries(jobs).map(async ([path, list]) => {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${path}`, {cache: "no-store", signal: AbortSignal.timeout(15000)});
+    if (!r.ok) throw Error(r.status);
+    const {events} = await r.json(), made = Math.floor(Date.now() / 1000);
+    for (const x of list) {
+      const e = findEvent(x, events, D.espn[x.league].teams), price = e && e.status.type.state === "pre" && x.ts > made && readPrice(e);
+      if (price) { reprice(x, price, made); saved[id(x)] = {price, made}; }
+    }
+  }));
+  priceFailed = results.some(r => r.status === "rejected");
+  if (results.some(r => r.status === "fulfilled")) priced = Date.now() / 1000;
+  try { localStorage.ouPrices = JSON.stringify(saved); } catch { /* ที่เก็บเต็มหรือถูกปิด ราคาบนจอยังถูก */ }
+  games();
+}
 let failed = false, busy = false, upcomingCount;
 async function poll() {
   if (busy) return;  // เน็ตช้า: กันคำตอบเก่ามาทับคำตอบใหม่
@@ -216,8 +276,10 @@ const daySum = xs => { const r = xs.filter(x => x.score).map(result), n = f => r
 $("p2").innerHTML = `<p>แอปบันทึกตัวเลขไว้ก่อนเตะ หลังเตะแล้วแอปไม่แก้ตัวเลขอีก และใส่ผลให้เองทันทีที่จบเกม</p>` + (lined.length ? `<p><b>เส้นที่แอปเลือก: ได้ ${count(r => r > 0)} เสีย ${count(r => r < 0)} คืนทุน ${count(r => !r)}</b> จาก ${lined.length} คู่ (ได้ครึ่งนับเป็นได้ เสียครึ่งนับเป็นเสีย)</p>` : "") + (done.length ? `<p><b>เส้น 2.5: ถูก ${done.filter(x => x.hit).length} จาก ${done.length} คู่ (${pc(done.filter(x => x.hit).length / done.length)})</b> แอปคาดไว้ ${pc(done.reduce((s, x) => s + conf(x), 0) / done.length)}${done.length < 200 ? " · ตัวอย่างยังน้อยเกินจะสรุป" : ""}</p>` : "")
   + (past.length ? byDay(past, x => day(x.ts), daySum, ["คู่", "เตะ", "แอปบอก", "สกอร์", "ผล"], x => [`${esc(x.home)} – ${esc(x.away)}`, clock(x.ts), `${says(x)} ${pc(lineConf(x))}`, x.score || x.now?.score || "–", x.score ? lineMark(x) : x.off ? "เลื่อนหรือยกเลิก" : x.now ? `<span class="live">${esc(x.now.clock)}</span>` : "รอผล"], open) : '<div class="box">ยังไม่มีคู่ที่เตะแล้ว คู่ในหน้าแรกจะย้ายมาที่นี่หลังเริ่มเตะ</div>');
 }
-draw(); poll();
+draw(); poll(); prices();
 // ดึงซ้ำเฉพาะช่วงเตะ (3 ชม. แรก) คู่เก่าที่ยังไม่มีผลดึงครั้งเดียวตอนเปิดหน้า · ESPN เก็บแคช 7 วินาที ถี่กว่า 10 ไม่ได้สกอร์ใหม่ขึ้น
+// ราคา: ดึงซ้ำทุก 10 นาทีเฉพาะเมื่อมีคู่จะเตะใน 3 ชม.
+setInterval(() => { const now = Date.now() / 1000; if (!document.hidden && now - tried > 600 && D.live.some(x => x.ts > now && x.ts < now + 3 * 3600)) prices(); }, 10000);
 setInterval(() => document.hidden || (failed || waiting().some(x => x.ts > Date.now() / 1000 - 3 * 3600) ? poll() : draw()), 10000);
 
 const tabs = [...document.querySelectorAll("[role=tab]")];
@@ -226,7 +288,7 @@ tabs.forEach((t, i) => { t.onclick = () => show(i); t.onkeydown = e => { const k
 show(0);
 // แอปบนมือถือค้างหน้าเดิมไว้ เปิดกลับมาหลัง 30 นาทีให้โหลดใหม่
 const opened = Date.now();
-document.addEventListener("visibilitychange", () => { if (document.hidden) return; if (location.protocol !== "file:" && Date.now() - opened > 18e5) location.reload(); else poll(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) return; if (location.protocol !== "file:" && Date.now() - opened > 18e5) location.reload(); else { poll(); if (Date.now() / 1000 - tried > 600) prices(); } });
 </script>
 </body>
 </html>

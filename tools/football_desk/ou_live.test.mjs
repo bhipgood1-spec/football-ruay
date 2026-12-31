@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import {readFileSync} from "node:fs";
 const page = readFileSync(new URL("ou.html", import.meta.url), "utf8");
-const {readScore, usDay, lineResult, nightList} = new Function(page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult, nightList}")();
+const {readScore, usDay, lineResult, nightList, readPrice, reprice} = new Function("learned", page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult, nightList, readPrice, reprice}")({b: {T1: .02}, w: [0, 0, .05]});
 const ids = {A: "1", B: "2"};
 const event = (h, a, name, state) => [{status: {displayClock: "60'", type: {name, state}}, competitions: [{competitors: [
   {homeAway: "away", score: String(a), team: {id: "2"}}, {homeAway: "home", score: String(h), team: {id: "1"}}]}]}];
@@ -20,4 +20,10 @@ for (const [goals, line, over, want] of [[3, 2.5, true, 1], [2, 2.5, true, -1], 
 const at = (d, h) => ({ts: Date.UTC(2027, 0, d, h - 7) / 1000}), late = at(2, 3), round = [at(1, 11), at(1, 19), late, at(2, 13)];  // เวลาไทย
 assert.deepEqual(nightList(round, at(1, 20).ts), [round[1], late]);  // คู่ที่เตะแล้วในรอบเดียวกันยังอยู่
 assert.deepEqual(nightList(round, at(3, 0).ts), []);
+const quote = (o, u, a, b) => ({competitions: [{odds: [{total: {over: {close: {line: "o" + o, odds: a}}, under: {close: {line: "u" + u, odds: b}}}}]}]});
+assert.deepEqual(readPrice(quote("2.5", "2.5", "-125", "EVEN")), [2.5, 1.8, 2]);
+for (const bad of [quote("2.5", "3.5", "-125", "+100"), quote("2.5", "2.5", "OFF", "+100"), {competitions: [{}]}]) assert.equal(readPrice(bad), null);
+// ค่าจาก ou.py ที่ราคาและค่าปรับเดียวกัน
+const y = {league: "T1"}; reprice(y, [2.5, 2, 1.74], 7);
+assert(Math.abs(y.mu - 2.58664164) < 1e-6 && y.main === 2.5 && y.line === 2.75 && Math.abs(y.lp - 0.40874925) < 1e-6 && Math.abs(y.p - 0.47211636) < 1e-6);
 console.log("OK");

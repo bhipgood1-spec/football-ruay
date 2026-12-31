@@ -17,6 +17,7 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from functools import lru_cache
 from concurrent.futures import ProcessPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +26,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 from scipy.optimize import brentq, minimize
+from scipy.special import gammaln
 
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.append(str(Path(__file__).resolve().parents[1]))
@@ -48,6 +50,8 @@ BUCKETS = [0.50, 0.55, 0.60, 0.65, 0.70, 1.01]  # ความมั่นใจ
 # shortcut: รหัสทีมของ ESPN จับคู่จากสกอร์ฤดูกาล 26/27 ทีมเลื่อนชั้นต้องเพิ่มทุกเดือนสิงหาคม · ESPN ไม่มีสกอร์ SC2 และ SC3 สองลีกนี้รอผลจาก football-data
 ESPN = json.loads((Path(__file__).parent / "ou_espn.json").read_text(encoding="utf-8"))
 LINES = [k / 4 for k in range(6, 19)]  # 1.5 ถึง 4.5
+K = np.arange(16)  # ประตูรวมที่คิด
+SHAPE = [0, 1, 2, 4, 5, 6]  # จำนวนประตูที่ระบบเรียนรู้ปรับโอกาสได้ เทียบกับ 3
 
 
 def download(name, path, max_age):
@@ -154,6 +158,56 @@ def summary(g):
             "roi_err": float(2 * g.profit.std() / math.sqrt(n)) if n > 1 else None}
 
 
+def fit_bias(x, mu, goals, ridge):
+    """หาว่าผลจริงเบี่ยงจากราคาตลาดอย่างไร: b = ลีกที่ประตูมาก/น้อยกว่าราคา, w = จำนวนประตูที่ออกบ่อย/น้อยกว่าปัวซอง ข้อมูลน้อย = ปรับน้อย"""
+    n, seen = x.shape[1], np.bincount(goals, minlength=len(K))[SHAPE]
+
+    def f(v):
+        w = np.zeros(len(K))
+        w[SHAPE] = v[n:]
+        p = pmf(mu * np.exp(x @ v[:n]), w)
+        return (-np.log(p[np.arange(len(goals)), goals]).sum() + (ridge * v * v).sum(),
+                np.r_[x.T @ (p @ K - goals), p.sum(0)[SHAPE] - seen] + 2 * ridge * v)
+    v = minimize(f, np.zeros(n + len(SHAPE)), jac=True, method="L-BFGS-B").x
+    w = np.zeros(len(K))
+    w[SHAPE] = v[n:]
+    return v[:n], w
+
+
+def self_learn(m):
+    """เรียนจากผลจริงทุกคู่ แล้วสอบแบบเดินหน้าทีละเดือน (เห็นเฉพาะเดือนก่อนหน้า) ใช้ค่าที่เรียนเฉพาะเมื่อชนะราคาตลาดเกิน 2 เท่าของค่าคลาดเคลื่อน"""
+    m = m[[usable(o, u) for o, u in zip(m["Avg>2.5"], m["Avg<2.5"])]]
+    ps = np.linspace(0.02, 0.98, 2000)
+    mu = np.interp(asian.fair(m["Avg>2.5"].to_numpy(float), m["Avg<2.5"].to_numpy(float))[0], ps, [total_mean(p) for p in ps])
+    goals = (m.FTHG + m.FTAG).clip(upper=K[-1]).to_numpy(int)
+    x = np.column_stack([np.ones(len(m))] + [(m.league == c).to_numpy(float) for c in LEAGUES])
+    ridge = np.r_[0.0, [150.0] * len(LEAGUES), [20.0] * len(SHAPE)]
+    exam, month = (m.season > SEASONS[1]).to_numpy(), m.date.dt.to_period("M")
+    market, learned = pmf(mu), np.zeros((len(m), len(K)))
+    for q in month[exam].unique():
+        now, before = (month == q).to_numpy(), (month < q).to_numpy()
+        b, w = fit_bias(x[before], mu[before], goals[before], ridge)
+        learned[now] = pmf(mu[now] * np.exp(x[now] @ b), w)
+    at = np.arange(len(m))[exam], goals[exam]
+    gain = np.log(learned[at]) - np.log(market[at])
+    err = 2 * gain.std() / math.sqrt(len(gain))
+    on = bool(gain.mean() > err)
+    picks = []
+    for p, g in zip((learned if on else market)[exam], goals[exam]):
+        pick = safest(table_of(p))
+        over = pick["over"] >= 0.5
+        picks.append((max(pick["over"], 1 - pick["over"]), asian.settle(int(g), -pick["line"]) * (1 if over else -1)))
+    said, r = np.array(picks).T
+    b, w = fit_bias(x, mu, goals, ridge)
+    return {"on": on, "gain": float(gain.mean()), "err": float(err), "trained": len(m), "n": int(exam.sum()), "said": float(said.mean()),
+            "hit": float(np.maximum(r, 0).sum() / np.abs(r).sum()), "b": {c: float(b[0] + v) if on else 0.0 for c, v in zip(LEAGUES, b[1:])}, "w": [float(v) if on else 0.0 for v in w]}
+
+
+def stale(test, now):
+    """สอบและเรียนใหม่เองทุก 7 วัน"""
+    return "learn" not in test or now - dt.datetime.strptime(test["made"], "%d/%m/%Y %H:%M").replace(tzinfo=TH) > dt.timedelta(days=7)
+
+
 def backtest():
     m, _ = history()
     with ProcessPoolExecutor() as pool:
@@ -175,7 +229,7 @@ def backtest():
         "loss": {k: float(loss(e[c], ye)) for k, c in (("market", "market"), ("blend", "blend"), ("model", "model"))},
         "accuracy": {k: float(graded(e, e[c]).hit.mean()) for k, c in (("market", "market"), ("blend", "blend"), ("model", "model"))},
         "gap": [float(gap.mean()), float(2 * gap.std() / math.sqrt(len(gap)))],
-        "all": summary(g), "against": summary(against),
+        "learn": self_learn(m), "all": summary(g), "against": summary(against),
         "seasons": {s: summary(g[e.season == s]) for s in SEASONS[2:]},
         "buckets": [dict(summary(g[(g.conf >= lo) & (g.conf < hi)]), lo=lo, hi=min(hi, 1)) for lo, hi in zip(BUCKETS, BUCKETS[1:])],
         "leagues": {c: summary(g[e.league == c]) for c in LEAGUES},
@@ -197,9 +251,28 @@ def mean_at(line, p_over):
     return brentq(lambda mu: line_table(mu, [line])[0]["over"] - p_over, 0.05, 12)
 
 
-def line_table(mu, lines=LINES):
-    grid = model.grid(mu / 2, mu / 2, 0.0)
-    return [{"line": x, "over": asian.effective(asian.total_outcomes(grid, x))} for x in lines]
+def pmf(mu, w=0.0):
+    """โอกาสของประตูรวม 0-15 แบบปัวซอง w = ค่าปรับที่ระบบเรียนรู้ (0 = ไม่ปรับ) · ou.html มีสูตรเดียวกัน แก้ต้องแก้คู่กัน"""
+    z = np.multiply.outer(np.log(mu), K) - gammaln(K + 1) + w
+    p = np.exp(z)
+    return p / p.sum(-1, keepdims=True)
+
+
+@lru_cache(maxsize=None)
+def settled(line):
+    return np.array([asian.settle(int(k), -line) for k in K])
+
+
+def table_of(p, lines=LINES):
+    out = []
+    for x in lines:
+        win, lose = p @ np.maximum(settled(x), 0), p @ np.maximum(-settled(x), 0)
+        out.append({"line": x, "over": float(win / (win + lose))})  # ไม่นับคืนทุน ผลครึ่งนับครึ่ง
+    return out
+
+
+def line_table(mu, lines=LINES, w=0.0):
+    return table_of(pmf(mu, w), lines)
 
 
 def main_line(lines):
@@ -269,7 +342,7 @@ def espn_price(code, home, away, kick, days):
     return None
 
 
-def upcoming(m, elo, now):
+def upcoming(m, elo, now, learned):
     f = read(DATA / "fixtures.csv")
     f = f[f.Div.isin(list(LEAGUES))].dropna(subset=["Date", "Time", "HomeTeam", "AwayTeam"])
     fitted, out, skipped, days = {}, {}, set(), {}
@@ -291,11 +364,11 @@ def upcoming(m, elo, now):
         p_model, lh, la = over25(fitted[code], home, away, elo[(code, home)], elo[(code, away)])
         if price:
             mu = mean_at(price[0], asian.fair(*price[1:])[0])
-            p = line_table(mu, [2.5])[0]["over"]
         else:
-            p = asian.fair(o, u)[0]
-            mu = total_mean(p)
-        lines = line_table(mu)
+            mu = total_mean(asian.fair(o, u)[0])
+        mu *= math.exp(learned["b"][code])
+        lines = line_table(mu, w=np.array(learned["w"]))
+        p = lines[LINES.index(2.5)]["over"]
         pick = safest(lines)
         form = {}
         for side, team in (("home", home), ("away", away)):
@@ -323,16 +396,16 @@ def settle_live(live, m):
 def build():
     warnings = refresh()
     test = load_json(str(OUT / "backtest.json"))
-    if not test:
-        print("ทดสอบย้อนหลังครั้งแรก ใช้เวลาหลายนาที...")
+    now = dt.datetime.now(TH)
+    if not test or stale(test, now):
+        print("ทดสอบย้อนหลังและเรียนจากผลจริงรอบใหม่...")
         test = backtest()
     m, elo = history()
-    now = dt.datetime.now(TH)
     path = OUT / "live.json"
     if path.exists() and load_json(str(path)) is None:
         raise SystemExit("อ่าน %s ไม่ได้ หยุดก่อนเขียนทับบันทึกผลจริง" % path)
     live = load_json(str(path), {})
-    fresh, skipped = upcoming(m, elo, now)
+    fresh, skipped = upcoming(m, elo, now, test["learn"])
     live.update(fresh)  # คู่ที่ยังไม่เตะอัปเดตได้ คู่ที่เตะแล้วไม่ถูกแตะ
     settle_live(live, m)
     save_json(str(path), live)
@@ -419,6 +492,13 @@ def check():
     assert [(k.hour, c, h, a) for k, c, h, a, _, _ in espn_fixtures(now, day)] == [(20, "E0", "Leeds", "Everton")]  # เตะแล้วหรือเลื่อน = ไม่เอา
     pick = safest(line_table(total_mean(0.697)))  # Dundee United - Celtic: 3 ราคาคือ 3.25 3.5 3.75
     assert pick["line"] == 3.75 and pick["over"] < 0.5
+    # ระบบเรียนรู้: ผลเบี่ยงจากราคาจริงต้องจับได้ ผลตรงราคาต้องแทบไม่ปรับ
+    rng, one = np.random.default_rng(1), np.ones((20000, 1))
+    for true in (1.0, 1.15):
+        b, w = fit_bias(one, np.full(20000, 2.6), np.minimum(rng.poisson(2.6 * true, 20000), 15), np.r_[0.0, [20.0] * len(SHAPE)])
+        assert abs(pmf(2.6 * math.exp(b[0]), w) @ K - 2.6 * true) < 0.04
+    made = {"made": "01/01/2027 12:00", "learn": {}}
+    assert not stale(made, dt.datetime(2027, 1, 8, 11, tzinfo=TH)) and stale(made, dt.datetime(2027, 1, 8, 13, tzinfo=TH)) and stale({"made": "01/01/2027 12:00"}, now)
     assert abs(blend([0, 0, 1], 0.9, 0.6) - 0.6) < 1e-9
     t = pd.DataFrame({"goals": [3, 2, 0], "o": [2.0] * 3, "u": [1.8] * 3})
     g = graded(t, np.array([0.6, 0.6, 0.3]))

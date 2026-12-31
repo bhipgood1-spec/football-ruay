@@ -2,7 +2,7 @@
 import assert from "node:assert";
 import {readFileSync} from "node:fs";
 const page = readFileSync(new URL("ou.html", import.meta.url), "utf8");
-const {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance} = new Function("learned", page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance}")({b: {T1: .02}, w: [0, 0, .05]});
+const {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance, offered} = new Function("learned", page.split("// <live>")[1].split("\n").slice(1).join("\n").split("// </live>")[0] + "return {readScore, usDay, lineResult, nightList, readPrice, reprice, goalsText, waterValue, overChance, offered}")({b: {T1: .02}, w: [0, 0, .05]});
 const ids = {A: "1", B: "2"};
 const event = (h, a, name, state) => [{status: {displayClock: "60'", type: {name, state}}, competitions: [{competitors: [
   {homeAway: "away", score: String(a), team: {id: "2"}}, {homeAway: "home", score: String(h), team: {id: "1"}}]}]}];
@@ -36,4 +36,7 @@ for (const l of [2, 2.25, 2.5]) {  // น้ำที่คุ้มต้อง
 }
 assert(waterValue(2.6, 2, true, "0.9") > waterValue(2.6, 2, true, "0,8"));
 for (const bad of ["0", "1.9", "abc", "0.8x", "-"]) assert.equal(waterValue(2.6, 2, true, bad), null);
+const lines251 = [2, 2.25, 2.5, 2.75].map(line => ({line, over: overChance(2.51, line, [])}));
+assert.deepEqual(offered("E2", lines251).map(c => c.line), [2.25, 2.5]);  // เว็บไม่มีเส้น 2 ในลีกวัน
+assert.deepEqual(offered("E0", lines251).map(c => c.line), [2, 2.25, 2.5]);
 console.log("OK");

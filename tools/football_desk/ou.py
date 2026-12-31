@@ -50,6 +50,8 @@ BUCKETS = [0.50, 0.55, 0.60, 0.65, 0.70, 1.01]  # ความมั่นใจ
 # shortcut: รหัสทีมของ ESPN จับคู่จากสกอร์ฤดูกาล 26/27 ทีมเลื่อนชั้นต้องเพิ่มทุกเดือนสิงหาคม · ESPN ไม่มีสกอร์ SC2 และ SC3 สองลีกนี้รอผลจาก football-data
 ESPN = json.loads((Path(__file__).parent / "ou_espn.json").read_text(encoding="utf-8"))
 LINES = [k / 4 for k in range(6, 19)]  # 1.5 ถึง 4.5
+TWO_LINES = {"E2", "E3"}  # เว็บที่เจ้าของใช้มีแค่ 2 เส้นในลีกนี้ ลีกใหญ่มี 3 (ดูจากเว็บ 31 ธ.ค. 2569) · ou.html มีรายการเดียวกัน
+RULE = 2  # เพิ่มเลขเมื่อเปลี่ยนวิธีเลือกเส้น แอปจะสอบย้อนหลังใหม่เอง
 K = np.arange(16)  # ประตูรวมที่คิด
 SHAPE = [0, 1, 2, 4, 5, 6]  # จำนวนประตูที่ระบบเรียนรู้ปรับโอกาสได้ เทียบกับ 3
 
@@ -193,19 +195,19 @@ def self_learn(m):
     err = 2 * gain.std() / math.sqrt(len(gain))
     on = bool(gain.mean() > err)
     picks = []
-    for p, g in zip((learned if on else market)[exam], goals[exam]):
-        pick = safest(table_of(p))
+    for p, g, code in zip((learned if on else market)[exam], goals[exam], m.league[exam]):
+        pick = safest(offered(code, table_of(p)))
         over = pick["over"] >= 0.5
         picks.append((max(pick["over"], 1 - pick["over"]), asian.settle(int(g), -pick["line"]) * (1 if over else -1)))
     said, r = np.array(picks).T
     b, w = fit_bias(x, mu, goals, ridge)
-    return {"on": on, "gain": float(gain.mean()), "err": float(err), "trained": len(m), "n": int(exam.sum()), "said": float(said.mean()),
+    return {"rule": RULE, "on": on, "gain": float(gain.mean()), "err": float(err), "trained": len(m), "n": int(exam.sum()), "said": float(said.mean()),
             "hit": float(np.maximum(r, 0).sum() / np.abs(r).sum()), "b": {c: float(b[0] + v) if on else 0.0 for c, v in zip(LEAGUES, b[1:])}, "w": [float(v) if on else 0.0 for v in w]}
 
 
 def stale(test, now):
     """สอบและเรียนใหม่เองทุก 7 วัน"""
-    return "learn" not in test or now - dt.datetime.strptime(test["made"], "%d/%m/%Y %H:%M").replace(tzinfo=TH) > dt.timedelta(days=7)
+    return test.get("learn", {}).get("rule") != RULE or now - dt.datetime.strptime(test["made"], "%d/%m/%Y %H:%M").replace(tzinfo=TH) > dt.timedelta(days=7)
 
 
 def backtest():
@@ -280,11 +282,18 @@ def main_line(lines):
     return min(lines, key=lambda x: abs(x["over"] - 0.5))
 
 
-def safest(lines):
-    """เส้นที่แอปเลือก: เส้นหลักกับอีกเส้นบนล่าง (3 ราคาแบบเว็บ) เอาฝั่งที่โอกาสมากสุด
-    สอบย้อนหลัง 11,214 คู่ ก.ค. 2568 ถึง 28 ธ.ค. 2569: คาดไว้ 58.5% จริง 58.6%"""
+def offered(code, lines):
+    """เส้นที่เว็บน่าจะมี เทียบเว็บจริง 32 คู่: เส้นที่แอปเลือกมีในเว็บ 26 คู่ (เดิมคิด 3 เส้นทุกลีก มี 15 คู่)"""
+    if code in TWO_LINES:
+        near = [x["line"] for x in sorted(lines, key=lambda x: abs(x["over"] - 0.5))[:2]]
+        return [x for x in lines if x["line"] in near]
     main = main_line(lines)["line"]
-    return max((x for x in lines if abs(x["line"] - main) <= 0.25), key=lambda x: abs(x["over"] - 0.5))
+    return [x for x in lines if abs(x["line"] - main) <= 0.25]
+
+
+def safest(lines):
+    """เส้นที่แอปเลือก: ฝั่งที่โอกาสมากสุดในเส้นที่ให้มา ผลสอบอยู่ใน learn ของ backtest.json"""
+    return max(lines, key=lambda x: abs(x["over"] - 0.5))
 
 
 # ---------- คู่ที่ยังไม่เตะ ----------
@@ -369,7 +378,7 @@ def upcoming(m, elo, now, learned):
         mu *= math.exp(learned["b"][code])
         lines = line_table(mu, w=np.array(learned["w"]))
         p = lines[LINES.index(2.5)]["over"]
-        pick = safest(lines)
+        pick = safest(offered(code, lines))
         form = {}
         for side, team in (("home", home), ("away", away)):
             last = games[(games.HomeTeam == team) | (games.AwayTeam == team)].tail(10)
@@ -490,14 +499,15 @@ def check():
         quote("-125", "EVEN")["competitions"][0], competitors=[{"homeAway": "home", "team": {"id": names["Leeds"]}}, {"homeAway": "away", "team": {"id": names["Everton"]}}])]}
     day["eng.1/scoreboard?dates=20270101"] = [event("2027-01-01T20:00Z"), event("2027-01-01T11:00Z"), event("2027-01-01T21:00Z", "STATUS_POSTPONED")]
     assert [(k.hour, c, h, a) for k, c, h, a, _, _ in espn_fixtures(now, day)] == [(20, "E0", "Leeds", "Everton")]  # เตะแล้วหรือเลื่อน = ไม่เอา
-    pick = safest(line_table(total_mean(0.697)))  # Dundee United - Celtic: 3 ราคาคือ 3.25 3.5 3.75
+    pick = safest(offered("SC0", line_table(total_mean(0.697))))  # Dundee United - Celtic: 3 ราคาคือ 3.25 3.5 3.75
     assert pick["line"] == 3.75 and pick["over"] < 0.5
+    assert [x["line"] for x in offered("E2", line_table(2.51))] == [2.25, 2.5]  # Bromley - Stevenage ไม่มีเส้น 2
     # ระบบเรียนรู้: ผลเบี่ยงจากราคาจริงต้องจับได้ ผลตรงราคาต้องแทบไม่ปรับ
     rng, one = np.random.default_rng(1), np.ones((20000, 1))
     for true in (1.0, 1.15):
         b, w = fit_bias(one, np.full(20000, 2.6), np.minimum(rng.poisson(2.6 * true, 20000), 15), np.r_[0.0, [20.0] * len(SHAPE)])
         assert abs(pmf(2.6 * math.exp(b[0]), w) @ K - 2.6 * true) < 0.04
-    made = {"made": "01/01/2027 12:00", "learn": {}}
+    made = {"made": "01/01/2027 12:00", "learn": {"rule": RULE}}
     assert not stale(made, dt.datetime(2027, 1, 8, 11, tzinfo=TH)) and stale(made, dt.datetime(2027, 1, 8, 13, tzinfo=TH)) and stale({"made": "01/01/2027 12:00"}, now)
     assert abs(blend([0, 0, 1], 0.9, 0.6) - 0.6) < 1e-9
     t = pd.DataFrame({"goals": [3, 2, 0], "o": [2.0] * 3, "u": [1.8] * 3})

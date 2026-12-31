@@ -92,9 +92,9 @@ function verdict(x) {  // เทียบทุกตัวเลือกที
   if (!ok.length) return bad.slice(4);
   return `<b>ดีที่สุดจากที่ใส่: ${name(ok[0])}</b><br>${ok.map(o => `${name(o)} น้ำ ${esc(o.text)}: <span class="${o.v > 0 ? "yes" : "no"}">${o.v > 0 ? "ได้เปรียบ" : "เสียเปรียบ"} ${pc(Math.abs(o.v), 1)}</span>`).join("<br>")}${ok[0].v > 0 ? "<br>เช็กก่อน: ถ้าได้เปรียบเกิน 3% มักเป็นเพราะราคาในแอปเก่ากว่าเว็บ เปิดแอปใหม่แล้วดูอีกครั้ง" : "<br>ทุกตัวเลือกที่ใส่เสียเปรียบ ข้ามคู่นี้ดีกว่า"}${bad}`;
 }
-function odds3(x) {  // เส้นหลักกับอีกเส้นบนล่าง แต่ละเส้นมีผลก้ำกึ่งได้แบบเดียว
-  const main = x.main ?? line(x), mid = {"0.5": "ได้ครึ่ง", "0": "คืนทุน", "-0.5": "เสียครึ่ง"};
-  return x.lines.filter(l => Math.abs(l.line - main) <= .25).flatMap(l => [true, false].map(over => {
+function odds3(x) {  // เส้นที่เว็บน่าจะมี แต่ละเส้นมีผลก้ำกึ่งได้แบบเดียว
+  const mid = {"0.5": "ได้ครึ่ง", "0": "คืนทุน", "-0.5": "เสียครึ่ง"};
+  return offered(x.league, x.lines).flatMap(l => [true, false].map(over => {
     const c = over ? l.over : 1 - l.over, d = spread(x.mu, l.line, over), pick = l.line === line(x) && over === (lp(x) >= .5), b = s => pick ? `<b>${s}</b>` : s;
     const half = Object.keys(mid).find(r => d[r]);
     return [`${pick ? "★ " : ""}${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}`, pc(d[1]), half ? `${mid[half]} ${pc(d[half])}` : "–", pc(d[-1]), water(c)].map(b).concat(`<input data-w="${esc(id(x))}|${l.line}|${over}" value="${esc(waters[`${id(x)}|${l.line}|${over}`] || "")}" autocomplete="off" aria-label="น้ำในเว็บ ${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}">`);
@@ -118,7 +118,7 @@ function game(x) {
 <span class="side"><span class="pick"><span>${says(x)}</span><b>${pc(lineConf(x))}</b></span><span class="bar" role="img" aria-label="เส้น ${lineName(line(x))} สูง ${pc(m)} ต่ำ ${pc(1 - m)}"><i class="o" style="width:${100 * m}%"></i><i class="u" style="width:${100 - 100 * m}%"></i></span></span></summary>
 <div class="more">${table(["เส้น", "ได้เต็ม", "ก้ำกึ่ง", "เสียเต็ม", "น้ำที่คุ้ม", "น้ำในเว็บ"], odds3(x))}
 <p class="verdict" aria-live="polite">${verdict(x)}</p>
-<p class="soft">★ = โอกาสมากสุดใน 3 เส้น ไม่ได้แปลว่าน้ำดีที่สุด · เทียบน้ำในเว็บกับช่องน้ำที่คุ้ม น้ำดำต้องมากกว่า เช่น 0.79 ดีกว่า 0.75 น้ำแดงตัวเลขต้องน้อยกว่า เช่น -0.89 ดีกว่า -0.95 และน้ำแดงดีกว่าน้ำดำเสมอ · ถ้าเว็บใช้เส้นอื่น แปลว่าราคาขยับหลังแอปอัปเดต</p>
+<p class="soft">★ = โอกาสมากสุดในเส้นที่เว็บน่าจะมี ไม่ได้แปลว่าน้ำดีที่สุด · เทียบน้ำในเว็บกับช่องน้ำที่คุ้ม น้ำดำต้องมากกว่า เช่น 0.79 ดีกว่า 0.75 น้ำแดงตัวเลขต้องน้อยกว่า เช่น -0.89 ดีกว่า -0.95 และน้ำแดงดีกว่าน้ำดำเสมอ · ถ้าเว็บไม่มีเส้นที่ติดดาว ให้ใส่น้ำของเส้นที่มี แล้วดูตัวที่แอปบอกว่าดีที่สุด</p>
 <p>ที่เส้น 2.5 คู่ที่แอปให้โอกาส ${range(b)} ในอดีตถูกจริง <b>${pc(b.hit, 1)}</b> จาก ${b.n.toLocaleString()} คู่</p>
 ${x.price ? `<p>คิดจากราคาตลาดเวลา ${clock(x.made)} (DraftKings ผ่าน ESPN) เส้น ${lineName(x.price[0])} น้ำสูง ${water(1 / x.price[1])} ต่ำ ${water(1 / x.price[2])}</p>` : `<p>ยังไม่มีราคาล่าสุด ใช้ราคาเฉลี่ยของ football-data ซึ่งอาจเก่ากว่าเว็บ</p>
 <p>ราคาเฉลี่ยเส้น 2.5 สูง ${x.o.toFixed(2)} ต่ำ ${x.u.toFixed(2)} · ฝั่ง${side(x.p)}ต้องได้ราคาเกิน <b>${(1 / c).toFixed(2)}</b> ถึงจะคุ้มตามโอกาสนี้ ตอนนี้ได้ ${odds.toFixed(2)} (${signed(c * odds - 1)})</p>`}
@@ -229,13 +229,17 @@ function readPrice(e) {
   const price = [+o.line.slice(1), decimal(o.odds), decimal(u.odds)];
   return price.every(Number.isFinite) && price[1] > 1 && price[2] > 1 ? price : null;
 }
+function offered(league, lines) {  // เหมือน offered ใน ou.py
+  const far = c => Math.abs(c.over - .5), near = [...lines].sort((a, b) => far(a) - far(b));
+  return ["E2", "E3"].includes(league) ? lines.filter(c => near.indexOf(c) < 2) : lines.filter(c => Math.abs(c.line - near[0].line) <= .25);
+}
 function reprice(x, price, made) {
   const [l, o, u] = price, want = u / (o + u);
   let lo = .05, hi = 12;
   for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; overChance(mid, l, []) < want ? lo = mid : hi = mid; }
   const mu = lo * Math.exp(learned.b[x.league] || 0), lines = Array.from({length: 13}, (_, i) => 1.5 + i / 4).map(line => ({line, over: overChance(mu, line, learned.w)}));
   const far = c => Math.abs(c.over - .5), main = lines.reduce((a, b) => far(b) < far(a) ? b : a).line;
-  const pick = lines.filter(c => Math.abs(c.line - main) <= .25).reduce((a, b) => far(b) > far(a) ? b : a);
+  const pick = offered(x.league, lines).reduce((a, b) => far(b) > far(a) ? b : a);
   Object.assign(x, {price, made, mu, lines, main, line: pick.line, lp: pick.over, p: lines[4].over});
 }
 // ทุกคู่ในรอบเดียวกับคู่ถัดไป (เที่ยงถึงเที่ยงเวลาไทย) รวมคู่ที่เตะแล้ว ชุดจะได้ไม่เปลี่ยนเพราะบางคู่เริ่มเตะ

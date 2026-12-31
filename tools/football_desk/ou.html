@@ -59,6 +59,7 @@ a{color:var(--under)}
 </nav>
 <section role="tabpanel" id="p0" aria-labelledby="t0">
 <div id="now"></div>
+<div id="sets"></div>
 <label>เรียงตาม <select id="sort"><option value="ts">เวลาเตะ</option><option value="conf">โอกาสมากสุดก่อน</option></select></label>
 <div id="games"></div>
 </section>
@@ -81,11 +82,15 @@ const bucket = c => T.buckets.find(b => c < b.hi) || T.buckets.at(-1);
 const mark = hit => hit ? '<span class="yes">✓ ถูก</span>' : '<span class="no">✗ ผิด</span>';
 const result = x => { const [h, a] = x.score.split("-"); return lineResult(+h + +a, line(x), lp(x) >= .5); };
 const lineMark = x => ({"1": mark(true), "0.5": '<span class="yes">✓ ได้ครึ่ง</span>', "0": "คืนทุน", "-0.5": '<span class="no">✗ เสียครึ่ง</span>', "-1": mark(false)})[result(x)];
+function spread(mu, l, over) {  // โอกาสของแต่ละผล (คีย์จาก lineResult)
+  const d = {};
+  for (let k = 0, p = Math.exp(-mu); k < 40; p *= mu / ++k) { const r = lineResult(k, l, over); d[r] = (d[r] || 0) + p; }
+  return d;
+}
 function odds3(x) {  // เส้นหลักกับอีกเส้นบนล่าง แต่ละเส้นมีผลก้ำกึ่งได้แบบเดียว
   const main = x.main ?? line(x), mid = {"0.5": "ได้ครึ่ง", "0": "คืนทุน", "-0.5": "เสียครึ่ง"};
   return x.lines.filter(l => Math.abs(l.line - main) <= .25).flatMap(l => [true, false].map(over => {
-    const c = over ? l.over : 1 - l.over, d = {}, pick = l.line === line(x) && over === (lp(x) >= .5), b = s => pick ? `<b>${s}</b>` : s;
-    for (let k = 0, p = Math.exp(-x.mu); k < 40; p *= x.mu / ++k) { const r = lineResult(k, l.line, over); d[r] = (d[r] || 0) + p; }
+    const c = over ? l.over : 1 - l.over, d = spread(x.mu, l.line, over), pick = l.line === line(x) && over === (lp(x) >= .5), b = s => pick ? `<b>${s}</b>` : s;
     const half = Object.keys(mid).find(r => d[r]);
     return [`${pick ? "★ " : ""}${over ? "สูง" : "ต่ำ"} ${lineName(l.line)}`, pc(d[1]), half ? `${mid[half]} ${pc(d[half])}` : "–", pc(d[-1]), water(c)].map(b);
   }));
@@ -116,14 +121,23 @@ ${x.price ? `<p>คิดจากราคาตลาดเวลา ${clock(x
 <p class="soft">ทุกเส้นคำนวณต่อจากราคาข้างบน เปอร์เซ็นต์ข้างชื่อคู่ไม่นับส่วนที่คืนทุน ผลครึ่งนับครึ่ง · ผลการแข่งในระบบถึงวันที่ ${x.data_to}</p></div></details>`;
 }
 
+function sets() {
+  const all = nightList(D.live, Date.now() / 1000).sort((a, b) => lineConf(b) - lineConf(a));
+  $("sets").innerHTML = !all.length ? "" : `<h2>คัดจาก ${all.length} คู่ที่วิเคราะห์ได้</h2><p class="soft">รอบ${day(all[0].ts - 43200)} นับเที่ยงถึงเที่ยง · เรียงจากโอกาสมากสุดตามเส้นราคา ชุดเล็กคือหัวแถวของชุดใหญ่</p>` + [8, 5, 3].filter(n => all.length >= n).map(n => {
+    const xs = all.slice(0, n), ds = xs.map(x => spread(x.mu, line(x), lp(x) >= .5)), every = f => pc(ds.reduce((s, d) => s * f(d), 1), 1);
+    return `<details${n === 3 ? " open" : ""}><summary class="day"><b>ชุด ${n} คู่</b><span class="soft">ไม่เสียเลย ${every(d => (d[1] || 0) + (d[.5] || 0) + (d[0] || 0))}</span></summary><div class="more">${table(["คู่", "เลือก", "โอกาส", "น้ำที่คุ้ม"], xs.map(x => [`${esc(x.home)} – ${esc(x.away)}<br><span class="soft">${clock(x.ts)}</span>`, says(x), `<b>${pc(lineConf(x), 1)}</b>`, water(lineConf(x))]))}
+<p class="soft">ได้เต็มทุกคู่ ${every(d => d[1])} · ไม่เสียเลย = ทุกคู่ได้หรือคืนทุน · ยิ่งหลายคู่ยิ่งยาก และยังไม่พบชุดแบบไหนที่พิสูจน์ได้ว่าทำกำไร</p></div></details>`;
+  }).join("");
+}
 function games() {
+  sets();
   const by = $("sort").value, now = Date.now() / 1000, list = D.live.filter(x => x.ts > now);
   if (!list.length) { $("games").innerHTML = '<div class="box">ยังไม่มีคู่ที่มีราคาครบ ต้นทางมักลงตารางใหม่วันอังคารและวันศุกร์ ลองเปิดแอปใหม่ภายหลัง</div>'; return; }
   const legend = '<p class="soft"><i class="key o"></i>สูง &nbsp; <i class="key u"></i>ต่ำ &nbsp; เส้น 2.5-3 คือแบ่งครึ่งระหว่าง 2.5 กับ 3 &nbsp; กดที่คู่เพื่อดูที่มาของตัวเลข</p>';
   const skip = D.skipped ? `<p class="soft">ข้าม ${D.skipped} คู่ เพราะไม่มีราคาหรือไม่มีประวัติทีม</p>` : "";
   if (by === "conf") { $("games").innerHTML = legend + [...list].sort((a, b) => lineConf(b) - lineConf(a)).map(x => `<p class="soft">${day(x.ts)}</p>` + game(x)).join("") + skip; return; }
   let last, html = legend;
-  for (const x of list) { if (day(x.ts) !== last) html += `<h2>${last = day(x.ts)}</h2>`; html += game(x); }
+  for (const x of list) { if (day(x.ts) !== last) html += `<h2>${last = day(x.ts)} · ${list.filter(y => day(y.ts) === last).length} คู่</h2>`; html += game(x); }
   $("games").innerHTML = html + skip;
 }
 $("sort").onchange = games;
@@ -158,6 +172,11 @@ function readScore(x, events, ids) {
 function lineResult(goals, line, over) {
   const half = line * 4 % 2 ? .25 : 0, r = (Math.sign(goals - line + half) + Math.sign(goals - line - half)) / 2;
   return over || !r ? r : -r;
+}
+// ทุกคู่ในรอบเดียวกับคู่ถัดไป (เที่ยงถึงเที่ยงเวลาไทย) รวมคู่ที่เตะแล้ว ชุดจะได้ไม่เปลี่ยนเพราะบางคู่เริ่มเตะ
+function nightList(list, now) {
+  const night = x => Math.floor((x.ts - 5 * 3600) / 86400), next = list.filter(x => x.ts > now).sort((a, b) => a.ts - b.ts)[0];
+  return next ? list.filter(x => night(x) === night(next)) : [];
 }
 // </live>
 const waiting = () => { const now = Date.now() / 1000; return D.live.filter(x => !x.score && !x.off && x.ts <= now && x.ts > now - 7 * 86400 && D.espn[x.league]); };

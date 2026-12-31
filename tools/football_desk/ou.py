@@ -229,22 +229,42 @@ def espn_total(event):
         return None
 
 
+def espn_day(code, when, days):
+    """คู่ทั้งวันของลีกจาก ESPN (นับวันตามเวลานิวยอร์ก) เก็บใน days ไม่ดึงซ้ำ"""
+    path = "%s/scoreboard?dates=%s" % (ESPN[code]["slug"], when.astimezone(ZoneInfo("America/New_York")).strftime("%Y%m%d"))
+    if path not in days:
+        try:
+            with urllib.request.urlopen("https://site.api.espn.com/apis/site/v2/sports/soccer/" + path, timeout=20) as r:
+                days[path] = json.load(r).get("events", [])
+        except (OSError, ValueError) as e:  # ดึงไม่ได้ = ใช้ราคาและตาราง football-data ตามเดิม
+            print("ข้อมูล ESPN %s ไม่ได้: %s" % (path, e))
+            days[path] = []
+    return days[path]
+
+
+def espn_teams(event):
+    return {t["homeAway"]: t["team"]["id"] for t in event["competitions"][0]["competitors"]}
+
+
+def espn_fixtures(now, days):
+    """คู่ใน 2 วันข้างหน้าที่ ESPN มีราคา ใช้เติมช่วงที่ football-data ยังไม่ลงตาราง"""
+    for code, league in ESPN.items():
+        names = {i: n for n, i in league["teams"].items()}
+        for d in range(3):
+            for event in espn_day(code, now + dt.timedelta(days=d), days):
+                kick = dt.datetime.strptime(event["date"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=dt.timezone.utc).astimezone(UK)
+                ids = espn_teams(event)
+                if now < kick < now + dt.timedelta(days=2) and event["status"]["type"]["name"] == "STATUS_SCHEDULED" and espn_total(event):
+                    yield kick, code, names.get(ids["home"]), names.get(ids["away"]), None, None
+
+
 def espn_price(code, home, away, kick, days):
     """ราคาที่ใหม่กว่า football-data (ซึ่งลงสัปดาห์ละสองครั้ง) เทียบราคาเว็บที่เจ้าของใช้ 13 คู่ 30 ธ.ค. 2569: ประตูรวมคาดต่าง 0.015 ของเดิมต่าง 0.086"""
     league = ESPN.get(code)
     if not league or home not in league["teams"] or away not in league["teams"]:
         return None
-    path = "%s/scoreboard?dates=%s" % (league["slug"], kick.astimezone(ZoneInfo("America/New_York")).strftime("%Y%m%d"))
-    if path not in days:
-        try:
-            with urllib.request.urlopen("https://site.api.espn.com/apis/site/v2/sports/soccer/" + path, timeout=20) as r:
-                days[path] = json.load(r).get("events", [])
-        except (OSError, ValueError) as e:  # ดึงไม่ได้ = ใช้ราคา football-data ตามเดิม
-            print("ราคา ESPN %s ไม่ได้: %s" % (path, e))
-            days[path] = []
-    for event in days[path]:
-        ids = {t["homeAway"]: t["team"]["id"] for t in event["competitions"][0]["competitors"]}
-        if ids == {"home": league["teams"][home], "away": league["teams"][away]}:
+    for event in espn_day(code, kick, days):
+        if espn_teams(event) == {"home": league["teams"][home], "away": league["teams"][away]}:
             return espn_total(event)
     return None
 
@@ -252,37 +272,40 @@ def espn_price(code, home, away, kick, days):
 def upcoming(m, elo, now):
     f = read(DATA / "fixtures.csv")
     f = f[f.Div.isin(list(LEAGUES))].dropna(subset=["Date", "Time", "HomeTeam", "AwayTeam"])
-    fitted, out, skipped, days = {}, {}, 0, {}
-    for r in f.to_dict("records"):
-        kick = dt.datetime.strptime(r["Date"] + " " + r["Time"], "%d/%m/%Y %H:%M").replace(tzinfo=UK)
-        if kick <= now:
+    fitted, out, skipped, days = {}, {}, set(), {}
+    rows = [(dt.datetime.strptime(r["Date"] + " " + r["Time"], "%d/%m/%Y %H:%M").replace(tzinfo=UK), r["Div"], r["HomeTeam"], r["AwayTeam"],
+             r.get("Avg>2.5", math.nan), r.get("Avg<2.5", math.nan)) for r in f.to_dict("records")]
+    for kick, code, home, away, o, u in rows + list(espn_fixtures(now, days)):
+        key = "%s|%s|%s|%s" % (kick.date(), code, home, away)
+        if kick <= now or key in out:
             continue
-        o, u, code, home, away = r.get("Avg>2.5", math.nan), r.get("Avg<2.5", math.nan), r["Div"], r["HomeTeam"], r["AwayTeam"]
         games = m[m.league == code]
         known = set(games.HomeTeam) | set(games.AwayTeam)
-        if not usable(o, u) or home not in known or away not in known:  # ไม่มีราคาหรือไม่รู้จักทีม = ไม่เดา
-            skipped += 1
+        price = espn_price(code, home, away, kick, days) if kick - now < dt.timedelta(days=2) else None
+        average = o is not None and usable(o, u)
+        if not (price or average) or home not in known or away not in known:  # ไม่มีราคาหรือไม่รู้จักทีม = ไม่เดา
+            skipped.add(key)
             continue
         if code not in fitted:
             fitted[code] = model.fit(games, pd.Timestamp(now.date()))
         p_model, lh, la = over25(fitted[code], home, away, elo[(code, home)], elo[(code, away)])
-        p = asian.fair(o, u)[0]
-        mu = total_mean(p)
-        price = espn_price(code, home, away, kick, days) if kick - now < dt.timedelta(days=2) else None
         if price:
             mu = mean_at(price[0], asian.fair(*price[1:])[0])
             p = line_table(mu, [2.5])[0]["over"]
+        else:
+            p = asian.fair(o, u)[0]
+            mu = total_mean(p)
         lines = line_table(mu)
         pick = safest(lines)
         form = {}
         for side, team in (("home", home), ("away", away)):
             last = games[(games.HomeTeam == team) | (games.AwayTeam == team)].tail(10)
             form[side] = [int(x) for x in last.FTHG + last.FTAG]
-        out["%s|%s|%s|%s" % (kick.date(), code, home, away)] = {
-            "ts": int(kick.timestamp()), "league": code, "home": home, "away": away, "o": o, "u": u, "p": p, "model": p_model, "lh": lh, "la": la, "mu": mu, "price": price,
+        out[key] = {
+            "ts": int(kick.timestamp()), "league": code, "home": home, "away": away, "o": o if average else None, "u": u if average else None, "p": p, "model": p_model, "lh": lh, "la": la, "mu": mu, "price": price,
             "lines": lines, "main": main_line(lines)["line"], "line": pick["line"], "lp": pick["over"], "form": form, "data_to": games.date.max().strftime("%d/%m"),
             "made": int(now.timestamp())}
-    return out, skipped
+    return out, len(skipped - out.keys())
 
 
 def settle_live(live, m):
@@ -385,6 +408,15 @@ def check():
     quote = lambda o, u, line="2.5": {"competitions": [{"odds": [{"total": {"over": {"close": {"line": "o" + line, "odds": o}}, "under": {"close": {"line": "u2.5", "odds": u}}}}]}]}
     assert np.allclose(espn_total(quote("-125", "EVEN")), (2.5, 1.8, 2.0)) and espn_total(quote("OFF", "+100")) is None
     assert espn_total(quote("-125", "+100", "3.5")) is None and espn_total({"competitions": [{}]}) is None
+    now = dt.datetime(2027, 1, 1, 12, tzinfo=UK)
+    names, day = ESPN["E0"]["teams"], {}
+    for code in ESPN:
+        for d in range(3):
+            day["%s/scoreboard?dates=%d" % (ESPN[code]["slug"], 20270101 + d)] = []
+    event = lambda date, state="STATUS_SCHEDULED": {"date": date, "status": {"type": {"name": state}}, "competitions": [dict(
+        quote("-125", "EVEN")["competitions"][0], competitors=[{"homeAway": "home", "team": {"id": names["Leeds"]}}, {"homeAway": "away", "team": {"id": names["Everton"]}}])]}
+    day["eng.1/scoreboard?dates=20270101"] = [event("2027-01-01T20:00Z"), event("2027-01-01T11:00Z"), event("2027-01-01T21:00Z", "STATUS_POSTPONED")]
+    assert [(k.hour, c, h, a) for k, c, h, a, _, _ in espn_fixtures(now, day)] == [(20, "E0", "Leeds", "Everton")]  # เตะแล้วหรือเลื่อน = ไม่เอา
     pick = safest(line_table(total_mean(0.697)))  # Dundee United - Celtic: 3 ราคาคือ 3.25 3.5 3.75
     assert pick["line"] == 3.75 and pick["over"] < 0.5
     assert abs(blend([0, 0, 1], 0.9, 0.6) - 0.6) < 1e-9

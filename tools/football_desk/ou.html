@@ -70,7 +70,7 @@ summary.how{display:block;color:var(--under)}ol{margin:0;padding-left:22px}
 <p><b>ใช้ทุกครั้ง:</b> เปิดหน้าราคาบอลใน Safari เป็นภาษาอังกฤษ (ENGLISH) กดบุ๊กมาร์ก “ดึงน้ำ” กดแถบ “คัดลอกน้ำ” ที่ขึ้นมา แล้วกลับมากด “วางน้ำจากเว็บ”</p>
 <p class="soft">ปุ่มอ่านเฉพาะตารางราคาที่เห็นบนจอ ไม่อ่านรหัสหรือยอดเงิน ไม่กดเดิมพัน และไม่ส่งข้อมูลไปที่ไหน น้ำที่ได้คือน้ำตอนกด</p></div></details>
 <div id="sets"></div>
-<label>เรียงตาม <select id="sort"><option value="ts">เวลาเตะ</option><option value="conf">โอกาสมากสุดก่อน</option></select></label>
+<label>เรียงตาม <select id="sort"><option value="ts">เวลาเตะ</option><option value="conf">โอกาสมากสุดวันนี้</option></select></label>
 <div id="games"></div>
 </section>
 <section role="tabpanel" id="p1" aria-labelledby="t1"></section>
@@ -157,7 +157,7 @@ function drawGames() {
   if (!list.length) { $("games").innerHTML = '<div class="box">ยังไม่มีคู่ที่มีราคาครบ ต้นทางมักลงตารางใหม่วันอังคารและวันศุกร์ ลองเปิดแอปใหม่ภายหลัง</div>'; return; }
   const legend = '<p class="soft"><i class="key o"></i>สูง &nbsp; <i class="key u"></i>ต่ำ &nbsp; เส้น 2.5-3 คือแบ่งครึ่งระหว่าง 2.5 กับ 3 &nbsp; กดที่คู่เพื่อดูที่มาของตัวเลข</p>';
   const skip = D.skipped ? `<p class="soft">ข้าม ${D.skipped} คู่ เพราะไม่มีราคาหรือไม่มีประวัติทีม</p>` : "";
-  if (by === "conf") { $("games").innerHTML = legend + [...list].sort((a, b) => lineConf(b) - lineConf(a)).map(x => `<p class="soft">${day(x.ts)}</p>` + game(x)).join("") + skip; return; }
+  if (by === "conf") { $("games").innerHTML = legend + `<p class="soft">เฉพาะรอบ${day(nightList(D.live, now)[0].ts - 43200)} (เที่ยงถึงเที่ยง) คู่วันอื่นดูได้เมื่อเรียงตามเวลา</p>` + nightList(D.live, now).filter(x => x.ts > now).sort((a, b) => lineConf(b) - lineConf(a)).map(game).join(""); return; }
   let last, html = legend;
   for (const x of list) { if (day(x.ts) !== last) html += `<h2>${last = day(x.ts)} · ${list.filter(y => day(y.ts) === last).length} คู่</h2>`; html += game(x); }
   $("games").innerHTML = html + skip;

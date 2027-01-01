@@ -35,7 +35,7 @@ for (const l of [2, 2.25, 2.5]) {  // น้ำที่คุ้มต้อง
   assert(Math.abs(waterValue(2.6, l, c >= .5, String(1 / Math.max(c, 1 - c) - 1))) < 1e-9 && Math.abs(waterValue(2.6, l, c < .5, String(-(1 / Math.max(c, 1 - c) - 1)))) < 1e-9);
 }
 assert(waterValue(2.6, 2, true, "0.9") > waterValue(2.6, 2, true, "0,8"));
-for (const bad of ["0", "1.9", "abc", "0.8x", "-"]) assert.equal(waterValue(2.6, 2, true, bad), null);
+for (const bad of ["0", "-1.9", "abc", "0.8x", "-"]) assert.equal(waterValue(2.6, 2, true, bad), null);
 const lines251 = [2, 2.25, 2.5, 2.75].map(line => ({line, over: overChance(2.51, line, [])}));
 assert.deepEqual(offered("E2", lines251).map(c => c.line), [2.25, 2.5]);  // เว็บไม่มีเส้น 2 ในลีกวัน
 assert.deepEqual(offered("E0", lines251).map(c => c.line), [2, 2.25, 2.5]);
@@ -48,6 +48,9 @@ const copied = ["01/01~22:00|Bromley~Stevenage FC~Draw|0-0.5 0.83~0.98~2-2.5 0.7
 assert.deepEqual(readSite(copied, [brom, oxf], at(1, 20).ts), [[brom, [[2.25, "0.79", "-0.98"], [2.5, "-0.94", "0.75"]]]]);  // วันไม่ตรงและแถวซ้ำไม่นับ
 assert.deepEqual(readSite(copied, [brom], at(1, 23).ts), []);  // เตะแล้วห้ามเปลี่ยน
 assert.deepEqual(readSite("อะไรก็ได้", [brom], 0), []);
+// หน้าบอลสเต็ป: ราคาทศนิยม มี O/U และตารางย่อยซ้อน
+assert.deepEqual(readSite(["01/01~22:00|Bromley~Stevenage FC~Draw|1.80~0-0.5 2.05~2-2.5 O 2.05~U 1.80~2.94", "1.80~0-0.5 2.05|2-2.5 O 2.05~U 1.80|2.94", "1.02~0 0.95|2-2.5 O 2.05~U 1.80|", "1~0 2.1|1 O 1.85~U 2.00|9 O 1.11~U 1.12", "||1.53~0 2.48~2 O 1.70~U 2.18"].join("#"), [brom], at(1, 20).ts), [[brom, [[2.25, "2.05", "1.80"], [2, "1.70", "2.18"]]]]);
+assert(Math.abs(waterValue(2.6, 2.5, true, "1.85") - waterValue(2.6, 2.5, true, "0.85")) < 1e-9);
 const only = {league: "E1", lines: lines251, site: [2.5, 2.75]}; choose(only);  // Millwall: เว็บไม่มี 2-2.5
 assert.equal(only.line, 2.75);
 console.log("OK");

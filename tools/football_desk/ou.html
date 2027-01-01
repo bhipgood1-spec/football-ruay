@@ -87,7 +87,7 @@ const conf = x => Math.max(x.p, 1 - x.p), side = p => p >= .5 ? "สูง" : "�
 const line = x => x.line ?? 2.5, lp = x => x.lp ?? x.p;  // คู่ที่บันทึกก่อน 30 ธ.ค. 2569 มีแค่เส้น 2.5
 const lineName = l => l * 4 % 2 ? `${l - .25}-${l + .25}` : `${l}`;  // 2.75 เขียนแบบเว็บราคา: 2.5-3
 const says = x => `${side(lp(x))} ${lineName(line(x))}`, lineConf = x => Math.max(lp(x), 1 - lp(x));
-const water = c => (c >= .5 ? 1 / c - 1 : -1 / (1 / c - 1)).toFixed(2);  // น้ำแบบมาเลย์: ดำ = ได้เท่านี้ต่อ 1, แดง = เสียเท่านี้เพื่อได้ 1
+const water = c => (1 / c).toFixed(2);  // ราคาทศนิยมรวมทุน แบบเดียวกับหน้าบอลสเต็ป
 const bucket = c => T.buckets.find(b => c < b.hi) || T.buckets.at(-1);
 const mark = hit => hit ? '<span class="yes">✓ ถูก</span>' : '<span class="no">✗ ผิด</span>';
 const result = x => { const [h, a] = x.score.split("-"); return lineResult(+h + +a, line(x), lp(x) >= .5); };
@@ -95,9 +95,9 @@ const lineMark = x => ({"1": mark(true), "0.5": '<span class="yes">✓ ได้
 const waters = {};  // น้ำที่ผู้ใช้ใส่เอง อยู่จนกว่าจะปิดหน้า
 function verdict(x) {  // เทียบทุกตัวเลือกที่ใส่น้ำแล้ว ผลต่อเงินที่เสี่ยง 1 บาท
   const typed = x.lines.flatMap(l => [true, false].map(over => ({l: l.line, over, text: waters[`${id(x)}|${l.line}|${over}`]}))).filter(o => o.text);
-  if (!typed.length) return "ใส่น้ำที่เห็นในเว็บลงในช่องขวาสุด แอปจะบอกว่าตัวเลือกไหนดีที่สุด (น้ำแดงใส่ลบ เช่น -0.89)";
+  if (!typed.length) return "ใส่น้ำที่เห็นในเว็บลงในช่องขวาสุด แอปจะบอกว่าตัวเลือกไหนดีที่สุด (เช่น 1.85 หรือน้ำมาเลย์ 0.85 กับ -0.89 ก็ได้)";
   const done = typed.map(o => ({...o, v: waterValue(x.mu, o.l, o.over, o.text)})), ok = done.filter(o => o.v !== null).sort((a, b) => b.v - a.v);
-  const name = o => `${o.over ? "สูง" : "ต่ำ"} ${lineName(o.l)}`, bad = ok.length < done.length ? '<br><span class="no">บางช่องอ่านไม่ได้ ใส่เลขระหว่าง 0.01 ถึง 1 หรือติดลบ</span>' : "";
+  const name = o => `${o.over ? "สูง" : "ต่ำ"} ${lineName(o.l)}`, bad = ok.length < done.length ? '<br><span class="no">บางช่องอ่านไม่ได้ ใส่ราคาเช่น 1.85 หรือน้ำมาเลย์เช่น 0.85 กับ -0.89</span>' : "";
   if (!ok.length) return bad.slice(4);
   return `<b>ดีที่สุดจากที่ใส่: ${name(ok[0])}</b><br>${ok.map(o => `${name(o)} น้ำ ${esc(o.text)}: <span class="${o.v > 0 ? "yes" : "no"}">${o.v > 0 ? "ได้เปรียบ" : "เสียเปรียบ"} ${pc(Math.abs(o.v), 1)}</span>`).join("<br>")}${ok[0].v > 0 ? "<br>เช็กก่อน: ถ้าได้เปรียบเกิน 3% มักเป็นเพราะราคาในแอปเก่ากว่าเว็บ เปิดแอปใหม่แล้วดูอีกครั้ง" : "<br>ทุกตัวเลือกที่ใส่เสียเปรียบ ข้ามคู่นี้ดีกว่า"}${bad}`;
 }
@@ -118,16 +118,16 @@ const table = (head, rows) => `<table><thead><tr>${head.map(h => `<th scope="col
 const range = b => b.hi === 1 ? "70% ขึ้นไป" : `${pc(b.lo)} ถึง ${pc(b.hi)}`;
 
 $("made").textContent = `อัปเดต ${D.made} น. เวลาไทย${location.protocol === "file:" ? " ปิดแล้วเปิดแอปใหม่เพื่อดึงข้อมูลล่าสุด" : ""}`;
-$("truth").innerHTML = `<b>ทดสอบย้อนหลังที่เส้น 2.5 ${T.all.n.toLocaleString()} คู่ ทายถูก ${pc(T.all.hit, 1)}</b><br>ถ้าวางเงินเท่ากันทุกคู่ตามฝั่งที่แอปบอก ผลคือ ${signed(T.all.roi)} ของเงินที่วาง เพราะค่าน้ำกินส่วนต่าง<br><b>เส้นที่แอปเลือกให้แต่ละคู่:</b> สอบย้อนหลัง ${T.learn.n.toLocaleString()} คู่ แอปคาดไว้ ${pc(T.learn.said, 1)} ถูกจริง ${pc(T.learn.hit, 1)} (ไม่นับคืนทุน ผลครึ่งนับครึ่ง) แต่จะคุ้มเมื่อเว็บให้น้ำดีกว่าช่อง “น้ำที่คุ้ม” เท่านั้น`;
+$("truth").innerHTML = `<b>ทดสอบย้อนหลังที่เส้น 2.5 ${T.all.n.toLocaleString()} คู่ ทายถูก ${pc(T.all.hit, 1)}</b><br>ถ้าวางเงินเท่ากันทุกคู่ตามฝั่งที่แอปบอก ผลคือ ${signed(T.all.roi)} ของเงินที่วาง เพราะค่าน้ำกินส่วนต่าง<br><b>เส้นที่แอปเลือกให้แต่ละคู่:</b> สอบย้อนหลัง ${T.learn.n.toLocaleString()} คู่ แอปคาดไว้ ${pc(T.learn.said, 1)} ถูกจริง ${pc(T.learn.hit, 1)} (ไม่นับคืนทุน ผลครึ่งนับครึ่ง) แต่จะคุ้มเมื่อเว็บให้น้ำดีกว่าช่อง “ราคาที่คุ้ม” เท่านั้น`;
 $("warn").innerHTML = D.warnings.map(w => `<p class="no">${esc(w)}</p>`).join("");
 
 function game(x) {
   const c = conf(x), b = bucket(c), odds = x.p >= .5 ? x.o : x.u, m = lp(x), avg = a => (a.reduce((s, v) => s + v, 0) / a.length).toFixed(1);
   return `<details data-k="${esc(id(x))}"><summary><span>${clock(x.ts)}</span><span><span class="teams">${esc(x.home)} – ${esc(x.away)}</span><br><span class="soft">${esc(D.leagues[x.league])}<br>${goalsText(line(x), lp(x) >= .5)}</span></span>
 <span class="side"><span class="pick"><span>${says(x)}</span><b>${pc(lineConf(x))}</b></span><span class="bar" role="img" aria-label="เส้น ${lineName(line(x))} สูง ${pc(m)} ต่ำ ${pc(1 - m)}"><i class="o" style="width:${100 * m}%"></i><i class="u" style="width:${100 - 100 * m}%"></i></span></span></summary>
-<div class="more">${table(["เส้น", "ได้เต็ม", "ก้ำกึ่ง", "เสียเต็ม", "น้ำที่คุ้ม", "น้ำในเว็บ"], odds3(x))}
+<div class="more">${table(["เส้น", "ได้เต็ม", "ก้ำกึ่ง", "เสียเต็ม", "ราคาที่คุ้ม", "น้ำในเว็บ"], odds3(x))}
 <p class="verdict" aria-live="polite">${verdict(x)}</p>
-<p class="soft">★ = โอกาสมากสุดในเส้นที่เว็บน่าจะมี ไม่ได้แปลว่าน้ำดีที่สุด · เทียบน้ำในเว็บกับช่องน้ำที่คุ้ม น้ำดำต้องมากกว่า เช่น 0.79 ดีกว่า 0.75 น้ำแดงตัวเลขต้องน้อยกว่า เช่น -0.89 ดีกว่า -0.95 และน้ำแดงดีกว่าน้ำดำเสมอ · ถ้าเว็บไม่มีเส้นที่ติดดาว ให้ใส่น้ำของเส้นที่มี แล้วดูตัวที่แอปบอกว่าดีที่สุด</p>
+<p class="soft">★ = โอกาสมากสุดในเส้นที่เว็บน่าจะมี ไม่ได้แปลว่าน้ำดีที่สุด · ราคาในเว็บต้องมากกว่าช่องราคาที่คุ้ม เช่น คุ้มที่ 1.64 เว็บให้ 1.60 คือเสียเปรียบ · ถ้าเว็บไม่มีเส้นที่ติดดาว ให้ใส่น้ำของเส้นที่มี แล้วดูตัวที่แอปบอกว่าดีที่สุด</p>
 <p>ที่เส้น 2.5 คู่ที่แอปให้โอกาส ${range(b)} ในอดีตถูกจริง <b>${pc(b.hit, 1)}</b> จาก ${b.n.toLocaleString()} คู่</p>
 ${x.price ? `<p>คิดจากราคาตลาดเวลา ${clock(x.made)} (DraftKings ผ่าน ESPN) เส้น ${lineName(x.price[0])} น้ำสูง ${water(1 / x.price[1])} ต่ำ ${water(1 / x.price[2])}</p>` : `<p>ยังไม่มีราคาล่าสุด ใช้ราคาเฉลี่ยของ football-data ซึ่งอาจเก่ากว่าเว็บ</p>
 <p>ราคาเฉลี่ยเส้น 2.5 สูง ${x.o.toFixed(2)} ต่ำ ${x.u.toFixed(2)} · ฝั่ง${side(x.p)}ต้องได้ราคาเกิน <b>${(1 / c).toFixed(2)}</b> ถึงจะคุ้มตามโอกาสนี้ ตอนนี้ได้ ${odds.toFixed(2)} (${signed(c * odds - 1)})</p>`}
@@ -142,7 +142,7 @@ function sets() {
   const plan = [["ชุด 8 คู่", 0, 8], ["ชุด 5 คู่", 0, 5], ["ชุด 3 คู่ ชุดที่ 1", 0, 3], ["ชุด 3 คู่ ชุดที่ 2 (ไม่ซ้ำชุดที่ 1)", 3, 6]];
   $("sets").innerHTML = !all.length ? "" : `<h2>คัดจาก ${all.length} คู่ที่วิเคราะห์ได้</h2><p class="soft">รอบ${day(all[0].ts - 43200)} นับเที่ยงถึงเที่ยง · เรียงจากโอกาสมากสุดตามเส้นราคา ชุดเล็กคือหัวแถวของชุดใหญ่</p><p class="soft">${priced ? `เช็กราคาล่าสุดเมื่อ ${clock(priced)}` : ""}${priceFailed ? ' <span class="no">ดึงราคาล่าสุดบางคู่ไม่ได้ คู่นั้นใช้ราคารอบก่อน</span>' : ""}</p>` + plan.filter(([, , to]) => all.length >= to).map(([name, from, to]) => {
     const xs = all.slice(from, to), ds = xs.map(x => spread(x.mu, line(x), lp(x) >= .5)), every = f => pc(ds.reduce((s, d) => s * f(d), 1), 1);
-    return `<details data-k="${name}"${to === 3 ? " open" : ""}><summary class="day"><b>${name}</b><span class="soft">ไม่เสียเลย ${every(d => (d[1] || 0) + (d[.5] || 0) + (d[0] || 0))}</span></summary><div class="more">${table(["คู่", "เลือก", "โอกาส", "น้ำที่คุ้ม"], xs.map(x => [`${esc(x.home)} – ${esc(x.away)}<br><span class="soft">${clock(x.ts)}</span>`, says(x), `<b>${pc(lineConf(x), 1)}</b>`, water(lineConf(x)) + siteWater(x)]))}
+    return `<details data-k="${name}"${to === 3 ? " open" : ""}><summary class="day"><b>${name}</b><span class="soft">ไม่เสียเลย ${every(d => (d[1] || 0) + (d[.5] || 0) + (d[0] || 0))}</span></summary><div class="more">${table(["คู่", "เลือก", "โอกาส", "ราคาที่คุ้ม"], xs.map(x => [`${esc(x.home)} – ${esc(x.away)}<br><span class="soft">${clock(x.ts)}</span>`, says(x), `<b>${pc(lineConf(x), 1)}</b>`, water(lineConf(x)) + siteWater(x)]))}
 <p class="soft">ได้เต็มทุกคู่ ${every(d => d[1])} · ไม่เสียเลย = ทุกคู่ได้หรือคืนทุน · ยิ่งหลายคู่ยิ่งยาก และยังไม่พบชุดแบบไหนที่พิสูจน์ได้ว่าทำกำไร</p></div></details>`;
   }).join("");
 }
@@ -226,10 +226,10 @@ function overChance(mu, l, w) {
   const d = spread(mu, l, true, w), win = (d[1] || 0) + (d[.5] || 0) / 2, lose = (d[-1] || 0) + (d[-.5] || 0) / 2;
   return win / (win + lose);
 }
-function waterValue(mu, l, over, text) {  // กำไรคาดหวังต่อเงินที่เสี่ยง 1 หน่วยที่น้ำมาเลย์นี้ อ่านไม่ได้ = null
+function waterValue(mu, l, over, text) {  // กำไรคาดหวังต่อเงินที่เสี่ยง 1 หน่วย เกิน 1 = ราคาทศนิยม ไม่เกิน 1 = น้ำมาเลย์ อ่านไม่ได้ = null
   const v = parseFloat(text.replace(",", ".")), size = Math.abs(v);
-  if (!/^[-+]?\d*[.,]?\d+$/.test(text) || !(size > 0 && size <= 1)) return null;
-  const gain = v > 0 ? v : 1 / size, d = spread(mu, l, over);
+  if (!/^[-+]?\d*[.,]?\d+$/.test(text) || !(size > 0 && v >= -1)) return null;
+  const gain = v > 1 ? v - 1 : v > 0 ? v : 1 / size, d = spread(mu, l, over);
   return Object.entries(d).reduce((s, [r, p]) => s + p * (r > 0 ? r * gain : +r), 0);
 }
 function readPrice(e) {
@@ -277,7 +277,7 @@ function readSite(text, list, now) {  // แถวจาก grab() -> [[คู�
   let cur;
   for (const row of text.split("#")) {
     const [time = "", names = "", odds = ""] = row.split("|"), [home, away = ""] = names.split("~");
-    if (/^\S+ -?[01]\.\d\d~u /.test(names)) continue;  // ตารางย่อยที่ซ้อนในแถวเดียวกัน
+    if (/^\S+ (O )?-?\d+\.\d\d~u /i.test(names)) continue;  // ตารางย่อยที่ซ้อนในแถวเดียวกัน
     if (time || names) {  // แถวที่ไม่มีเวลาและชื่อคือเส้นเพิ่มของคู่ก่อนหน้า
       cur = list.find(x => {
         const [d, t] = new Date(x.ts * 1000).toLocaleString("en-GB", {timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}).split(", ");
@@ -285,7 +285,7 @@ function readSite(text, list, now) {  // แถวจาก grab() -> [[คู�
       });
       if (found.has(cur)) cur = null;  // รายการพิเศษชื่อซ้ำ เช่น เตะมุม ใช้แถวแรก
     }
-    const m = cur && odds.replaceAll("~", " ").match(/(\d(?:\.5)?(?:-\d(?:\.5)?)?) +(-?[01]\.\d\d) +u +(-?[01]\.\d\d)/);
+    const m = cur && odds.replaceAll("~", " ").match(/(\d(?:\.5)?(?:-\d(?:\.5)?)?) +(?:O +)?(-?\d+\.\d\d) +u +(-?\d+\.\d\d)/i);
     if (m) found.set(cur, [...found.get(cur) || [], [half(m[1]), m[2], m[3]]]);
   }
   return [...found];
@@ -339,7 +339,7 @@ function grab() {
   const all = [], text = c => c.innerText.trim().replace(/\s*\n\s*/g, "~").replace(/\s+/g, " ").replace(/[|#]/g, " ");
   const walk = w => {
     try {
-      const rows = [...w.document.querySelectorAll("tr")].filter(r => r.cells.length > 3).map(r => [...r.cells].slice(0, 3).map(text)), odds = c => / u[ ~]+-?[01]\.\d\d/.test(c[2].replace(/~/g, " "));
+      const rows = [...w.document.querySelectorAll("tr")].filter(r => r.cells.length > 3).map(r => [...r.cells].slice(0, 3).map(text)), odds = c => / u[ ~]+-?\d+\.\d\d/i.test(c[2].replace(/~/g, " "));
       if (rows.some(odds)) all.push(...rows.filter(c => c[1].includes("~") || odds(c)).map(c => c.join("|")));
     } catch (e) { }
     for (let i = 0; i < w.frames.length; i++) walk(w.frames[i]);
